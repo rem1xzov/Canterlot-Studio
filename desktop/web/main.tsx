@@ -17,12 +17,24 @@ function Answer({text}){
  const html=DOMPurify.sanitize(marked.parse(text,{async:false}),{ALLOWED_TAGS:['h1','h2','h3','h4','p','em','strong','del','ol','ul','li','pre','code','table','thead','tbody','th','tr','td','br','blockquote','hr'],ALLOWED_ATTR:[]})
  return <div className="answer" dangerouslySetInnerHTML={{__html:html}}/>
 }
-const servers=[['LM Studio','http://127.0.0.1:1234/v1'],['Ollama','http://127.0.0.1:11434/v1'],['OpenAI','https://api.openai.com/v1'],['OpenRouter','https://openrouter.ai/api/v1']]
+const groups=['Локально','API','Подписки']
+const hints={
+ 'LM Studio':'Загрузите модель в LM Studio и запустите Local Server.',
+ Ollama:'Запустите Ollama с установленной моделью.',
+ 'llama.cpp':'Запустите llama-server с нужной моделью. При необходимости измените порт.',
+ OpenAI:'Ключ OpenAI API нужен даже для списка моделей. Вход по Plus и Pro находится в разделе «Подписки».',
+ OpenRouter:'Каталог общедоступен. Для отправки сообщений нужен ключ OpenRouter.',
+ Anthropic:'Для Claude нужен ключ Anthropic API. Используется совместимый интерфейс Chat Completions.',
+ 'Google AI':'Используйте ключ Gemini API из Google AI Studio.',
+ OpenCode:'Используйте ключ OpenCode Console. Нужна модель с поддержкой инструментов.',
+ 'OpenCode Go':'Используйте ключ тарифа OpenCode Go.'
+}
 function Studio(){
  const [s,set]=useState(null), [panel,show]=useState(''), [wide,toggle]=useState(true),[filter,search]=useState('')
  const [text,write]=useState(''), [web,setWeb]=useState(false),[busy,run]=useState(false),[stream,chunk]=useState(''),[question,ask]=useState('')
  const [status,notify]=useState(''),[error,fail]=useState(''),[review,request]=useState(null)
  const [endpoint,url]=useState(''),[model,choose]=useState(''),[key,secret]=useState(''),[ids,found]=useState([]),[checking,check]=useState(false),[forget,remove]=useState(false)
+ const [group,tab]=useState('API'),[query,filterModels]=useState(''),[notice,info]=useState('')
  const input=useRef(null), feed=useRef(null), draft=useRef(''), [copied,copy]=useState(-1)
  function close(){show('');secret('');remove(false);fail('');input.current?.focus()}
  useEffect(()=>{
@@ -35,6 +47,8 @@ function Studio(){
    }else if(m.type==='long'){
     set(old=>({...old,messages:[...old.messages,{role:'user',text:draft.current},{role:'assistant',text:m.result}]}))
     run(false);ask('');chunk('');draft.current='';notify('Ответ превысил лимит локальной истории. Скопируйте его до смены чата.')
+   }else if(m.type==='login'){
+    info('Завершите вход в окне CLI, затем сохраните подключение.')
    }else if(m.type==='models'){
     check(false);found(m.ids);if(m.ids.length)choose(v=>m.ids.includes(v)?v:m.ids[0])
     else fail('Сервер доступен, но список пуст. Загрузите модель или введите ID вручную.')
@@ -53,8 +67,18 @@ function Studio(){
  if(!s)return <div className="loading">{error?<div className="problem">{error}</div>:<img src="Wing.svg" width="38"/>}</div>
  const p=s.profiles[s.index], folder=s.root.split(/[\\/]/).pop()||s.root
  const empty=!s.messages.length&&!busy
- function settings(){url(p.endpoint);choose(p.model);found([]);secret('');fail('');show('settings')}
- function changeUrl(v){url(v);found([]);choose('');secret('');fail('')}
+ const providerFor=v=>s.providers.find(a=>a.address===v.trim().replace(/\/+$/,''))
+ const selected=providerFor(endpoint), active=providerFor(p.endpoint)
+ const saved=selected?.saved||s.saved&&endpoint===p.endpoint
+ const cli=selected?.cli
+ const missing=selected?.key&&!key.trim()&&!saved
+ const publicList=['OpenRouter','OpenCode','OpenCode Go'].includes(selected?.name)
+ function settings(){tab(active?.group||'API');changeUrl(p.endpoint);show('settings')}
+ function changeUrl(v){url(v);found([]);choose(v===p.endpoint?p.model:'');secret('');fail('');filterModels('');remove(false);info('')}
+ function switchGroup(g){
+  if(g===group)return
+  tab(g);changeUrl(active?.group===g?p.endpoint:s.providers.find(a=>a.group===g).address)
+ }
  function send(){
   if(!text.trim()||busy)return
   if(!s.root){call('open');return}
@@ -77,7 +101,7 @@ function Studio(){
      </li>)}</ul>
     </div></>:<button className="icon-btn" disabled={busy} onClick={()=>call('new')} aria-label="Новый чат"><PlusIcon size={18}/></button>}
    <button className="account-local" disabled={busy} onClick={settings} aria-label="Настройки модели">
-    {wide&&<><img src="Wing.svg" width="30"/><span>Canterlot Studio<small>{/https?:\/\/(localhost|127\.|\[::1\])/.test(p.endpoint)?'Локальная модель':'Свой API'}</small></span></>}<GearIcon size={17}/>
+    {wide&&<><img src="Wing.svg" width="30"/><span>Canterlot Studio<small>{active?.cli?active.name:/https?:\/\/(localhost|127\.|\[::1\])/.test(p.endpoint)?'Локальная модель':'Свой API'}</small></span></>}<GearIcon size={17}/>
    </button>
   </aside>
   <main className="main"><div className="main__body"><div className="ide-chat--single chat-drop-target">
@@ -91,7 +115,7 @@ function Studio(){
      <div key={i} className="w-full max-w-3xl mx-auto my-6 px-2 msg-enter"><div className="by"><Face i={s.index} size={24}/>{p.name}</div>
       <Answer text={m.text}/>{m.text&&<button className="icon-btn" aria-label="Копировать" onClick={async()=>{await navigator.clipboard.writeText(m.text);copy(i);setTimeout(()=>copy(-1),1400)}}>{copied===i?<CheckIcon size={15}/>:<CopyIcon size={15}/>}</button>}
      </div>)}</div>}
-    options={<div className="chat-options"><WebSearch search={web} onSearch={()=>setWeb(!web)}/></div>}
+    options={!active?.cli&&<div className="chat-options"><WebSearch search={web} onSearch={()=>setWeb(!web)}/></div>}
     composer={<div className="inputbar-wrap">
      {(status||(!panel&&error))&&<div className={error?'problem':'activity'} role="status">{error||status}</div>}
      <div className={'inputbar '+(text.includes('\n')||text.length>70?'inputbar--expanded':'')}><div className="inputbar__row">
@@ -99,7 +123,7 @@ function Studio(){
       <textarea className="inputbar__textarea" autoFocus ref={input} rows={1} placeholder="Сообщение..." spellCheck={false} maxLength={24000} value={text} onChange={e=>write(e.target.value)}
        onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();send()}}}/>
       <div className="modelpicker"><button disabled={busy} className="modelpicker__trigger" onClick={settings}><span className="modelpicker__label-short">{p.model}</span><span className="chevron"><ChevronDownIcon size={14}/></span></button></div>
-      {!empty&&<button className="icon-btn" style={{color:web?'var(--accent)':'var(--muted)'}} disabled={busy} aria-pressed={web} aria-label="Веб-поиск" onClick={()=>setWeb(!web)}><GlobeIcon size={17}/></button>}
+      {!empty&&!active?.cli&&<button className="icon-btn" style={{color:web?'var(--accent)':'var(--muted)'}} disabled={busy} aria-pressed={web} aria-label="Веб-поиск" onClick={()=>setWeb(!web)}><GlobeIcon size={17}/></button>}
       {busy?<button className="send-btn send-btn--stop" onClick={()=>call('stop')} aria-label="Остановить"><StopIcon size={18}/></button>:<button className="send-btn" title={s.root?'Отправить':'Выберите папку перед отправкой'} onClick={send} disabled={!text.trim()} aria-label={s.root?'Отправить':'Выбрать проект'}><span className="send-btn__icon send-btn__icon--on"><SendIcon size={16}/></span></button>}
      </div></div>
     </div>}/>
@@ -112,15 +136,25 @@ function Studio(){
   <BottomSheet open={panel==='settings'} title="Подключение модели" onClose={()=>{if(!checking)close()}}>
    <div className="connection">
     <div className="by"><Face i={s.index} size={36}/><div>{p.name}<small>{p.role}</small></div></div>
-    <div className="sources">{servers.map(([label,address])=><button key={label} disabled={checking} className={'chat-chip '+(endpoint===address?'chat-chip--on':'')} onClick={()=>{if(address!==endpoint)changeUrl(address)}}>{label}</button>)}</div>
-    <label>Адрес API<input disabled={checking} type="url" autoComplete="off" value={endpoint} onChange={e=>changeUrl(e.target.value)} placeholder="https://…/v1"/></label>
-    <label>API-ключ<input disabled={checking} type="password" autoComplete="new-password" value={key} onChange={e=>secret(e.target.value)} placeholder={s.saved&&endpoint===p.endpoint?'Сохранён в Windows':'Для локального сервера можно оставить пустым'}/></label>
-    {s.saved&&endpoint===p.endpoint&&<button disabled={checking} className="forget" onClick={()=>forget?call('forget'):remove(true)}>{forget?'Подтвердить удаление ключа':'Удалить сохранённый ключ'}</button>}
-    <label>ID модели<div className="modelrow"><input disabled={checking} value={model} placeholder="Введите ID или загрузите список" onChange={e=>choose(e.target.value)}/><button className="chat-chip" disabled={checking||!endpoint} onClick={()=>{fail('');check(true);call('models',{endpoint,key})}}>{checking?'Проверяю…':'Получить модели'}</button></div></label>
-    {!!ids.length&&<div className="model-list">{ids.map(id=><button key={id} onClick={()=>choose(id)} className="modelpicker__item">{id}{model===id&&<CheckIcon size={15}/>}</button>)}</div>}
-    <small>{ids.length?'Доступно моделей — '+ids.length:endpoint===servers[0][1]?'В LM Studio загрузите модель и запустите Local Server.':endpoint===servers[1][1]?'Запустите Ollama с установленной моделью.':'Используйте OpenAI-совместимый адрес, включая /v1. Запросы идут выбранному провайдеру.'}</small>
+    <div className="provider-tabs">{groups.map(g=><button key={g} aria-pressed={group===g} disabled={checking} onClick={()=>switchGroup(g)}>{g}</button>)}</div>
+    <div className="sources">{s.providers.filter(a=>a.group===group).map(a=><button key={a.name} disabled={checking} className={'chat-chip '+(selected===a?'chat-chip--on':'')} onClick={()=>{if(selected!==a)changeUrl(a.address)}}>{a.name}</button>)}</div>
+    {cli?<div className="cli-help">
+     <strong>{cli==='codex'?'Codex CLI':cli==='grok'?'Grok Build':'GitHub Copilot CLI'} · {selected.installed?'найден':'не найден'}</strong>
+     <p>{selected.installed?'Войдите через официальный CLI или используйте уже активный вход.':'Установите официальный CLI для Windows, добавьте '+cli+'.exe в PATH и перезапустите Canterlot.'}</p>
+     <p>Команда для входа в терминале — <code>{cli} login</code>. Доступ зависит от тарифа и региона.</p>
+     <p>Ответы даёт внешний CLI. Для анализа он может читать проект. Запись через инструменты Canterlot и веб-поиск в этом режиме недоступны.</p>
+     {selected.installed&&<button className="chat-chip" onClick={()=>call('login',{endpoint})}>Войти через {cli}</button>}
+     {notice&&<small>{notice}</small>}
+    </div>:<>
+     <label>Адрес API<input disabled={checking} type="url" autoComplete="off" value={endpoint} onChange={e=>changeUrl(e.target.value)} placeholder="https://…/v1"/></label>
+     <label>API-ключ<input disabled={checking} type="password" autoComplete="new-password" value={key} onChange={e=>{secret(e.target.value);fail('');found([])}} placeholder={saved?'Сохранён в Windows':selected?.key?'Введите ключ '+selected.name:'Для локального сервера можно оставить пустым'}/></label>
+     {saved&&<button disabled={checking} className="forget" onClick={()=>forget?call('forget',{endpoint}):remove(true)}>{forget?'Подтвердить удаление ключа':'Удалить сохранённый ключ'}</button>}
+     <small>{hints[selected?.name]||'Укажите адрес OpenAI-совместимого API и ключ выбранного провайдера.'}</small>
+     <label>ID модели<div className="modelrow"><input disabled={checking} value={model} placeholder="Введите ID или загрузите список" onChange={e=>choose(e.target.value)}/><button className="chat-chip" disabled={checking||!endpoint||missing&&!publicList} onClick={()=>{fail('');check(true);filterModels('');call('models',{endpoint,key})}}>{checking?'Проверяю…':'Получить модели'}</button></div></label>
+     {!!ids.length&&<><small>Доступно моделей — {ids.length}</small>{ids.length>8&&<input placeholder="Поиск по моделям" value={query} onChange={e=>filterModels(e.target.value)}/>}<div className="model-list">{ids.filter(id=>id.toLowerCase().includes(query.toLowerCase())).map(id=><button key={id} onClick={()=>choose(id)} className="modelpicker__item">{id}{model===id&&<CheckIcon size={15}/>}</button>)}</div></>}
+    </>}
     {error&&<div className="problem">{error}</div>}
-    <div className="actions"><button disabled={checking} onClick={close}>Отмена</button><button className="commit" disabled={checking||!model.trim()||!endpoint.trim()} onClick={()=>call('save',{endpoint,model,key})}>Сохранить</button></div>
+    <div className="actions"><button disabled={checking} onClick={close}>Отмена</button><button className="commit" disabled={checking||(cli?!selected.installed:!model.trim()||!endpoint.trim()||missing)} onClick={()=>call('save',{endpoint,model,key})}>Сохранить</button></div>
    </div>
   </BottomSheet>
   <BottomSheet open={!!review} title={review?.title} onClose={()=>respond(false)}><div className="connection"><pre>{review?.details}</pre><div className="actions"><button onClick={()=>respond(false)}>Отклонить</button><button className="commit" onClick={()=>respond(true)}>Разрешить</button></div></div></BottomSheet>

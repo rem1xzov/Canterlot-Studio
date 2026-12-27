@@ -31,3 +31,15 @@ small{display:block;color:var(--muted);font-size:12px;font-weight:400;line-heigh
 .answer pre code{color:inherit;background:none;padding:0}.answer td,.answer th{padding:8px;border-bottom:1px solid var(--border)}
 .user-bubble{overflow-wrap:anywhere}.inputbar__textarea{min-width:0}.inputbar .send-btn__icon--on{opacity:1;transform:none}
 button:disabled{cursor:default}
+.bottom-sheet-root .bottom-sheet-backdrop{background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none}
+.bottom-sheet-root .bottom-sheet-panel,.bottom-sheet-root .chat-chip{backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:none}
+.bottom-sheet-root .bottom-sheet-panel{background:var(--surface-solid)}
+.provider-tabs{display:flex;gap:4px;padding:3px;border-radius:12px;background:var(--bg-soft)}
+.provider-tabs button{flex:1;padding:8px;color:var(--muted);font-weight:600;border-radius:9px}
+.provider-tabs button[aria-pressed=true]{color:var(--text);background:var(--bg-hover)}
+.connection .chat-chip{background:var(--bg-input);color:var(--text);border:0}
+.connection .chat-chip:hover{background:var(--bg-hover)}
+.connection .chat-chip--on,.connection .chat-chip--on:hover{background:var(--accent-soft);color:var(--accent)}
+.connection button:disabled{opacity:.42}
+.cli-help{display:grid;gap:12px;line-height:1.55}.cli-help button{justify-self:start}
+.cli-help p{color:#c3bfb9}.cli-help code{user-select:text;color:var(--text)}

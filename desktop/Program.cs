@@ -65,7 +65,7 @@ sealed class Studio : Form
         var p=Profile;
         var list=root==""?Array.Empty<ChatSession>():store.Sessions(root,p);
         if(!list.Any(x=>x.Id==session))session="default";
-        Post(new{type="state",profiles=store.Profiles,index,root,session,sessions=list,
+        Post(new{type="state",profiles=store.Profiles,providers=Providers.All.Select(x=>new{x.Name,x.Address,x.Group,x.Key,x.Cli,installed=x.Cli!=null&&Subscription.Locate(x.Cli)!=null,saved=x.Key&&!string.IsNullOrEmpty(store.ReadKey(p.Id,x.Address))}),index,root,session,sessions=list,
             saved=!string.IsNullOrEmpty(store.ReadKey(p.Id,p.Endpoint)),
             messages=root==""?Array.Empty<ChatMessage>():store.History(root,p,session)});
     }
@@ -96,6 +96,10 @@ sealed class Studio : Form
                     int id=m.GetProperty("index").GetInt32();
                     if(id<0||id>=store.Profiles.Count)return;
                     index=id;session="default";File.WriteAllText(data+".profile",id.ToString());break;
+                case "login":
+                    var cli=Providers.Find(Get("endpoint"))?.Cli??throw new ArgumentException("Выберите подписку.");
+                    Subscription.Login(cli);
+                    Post(new{type="login"});return;
                 case "models":case "save":
                     var address=Get("endpoint").TrimEnd('/');
                     if(!Uri.TryCreate(address,UriKind.Absolute,out var uri)||uri.UserInfo!=""||uri.Query!=""||uri.Fragment!=""||
@@ -104,27 +108,27 @@ sealed class Studio : Form
                     var p=Profile;
                     var key=Get("key");
                     if(key.Length>1280||key.Any(char.IsControl))throw new ArgumentException("Проверьте формат API-ключа.");
+                    address=uri.AbsoluteUri.TrimEnd('/');
+                    var provider=Providers.Find(address);
+                    var effective=key.Length==0?store.ReadKey(p.Id,address)??"":key;
                     if(action=="models"){
+                        if(provider?.Cli!=null)throw new ArgumentException("Модель выбирается в CLI.");
                         testing=true;
-                        try{
-                            using var client=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false}){
-                                Timeout=TimeSpan.FromSeconds(10),MaxResponseContentBufferSize=2_000_000};
-                            if(key==""&&address==p.Endpoint)key=store.ReadKey(p.Id,address)??"";
-                            if(key!="")client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",key);
-                            using var response=await client.GetAsync(address+"/models");
-                            if(!response.IsSuccessStatusCode)throw new ArgumentException($"HTTP {(int)response.StatusCode}. Проверьте адрес и ключ или введите ID вручную.");
-                            using var models=JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-                            var ids=models.RootElement.GetProperty("data").EnumerateArray().Select(x=>x.GetProperty("id").GetString()).Where(x=>!string.IsNullOrWhiteSpace(x)).Take(1000).ToArray();
-                            Post(new{type="models",ids});
-                        }finally{testing=false;}
+                        try{Post(new{type="models",ids=await Providers.Models(address,effective)});}
+                        finally{testing=false;}
                         return;
                     }
-                    var updated=p with{Endpoint=address,Model=Get("model")};
+                    Providers.RequireKey(provider,effective,false);
+                    if(provider?.Cli!=null){
+                        if(Subscription.Locate(provider.Cli)==null)throw new ArgumentException("Установите CLI и перезапустите Canterlot.");
+                        key="";
+                    }
+                    var updated=p with{Endpoint=address,Model=provider?.Name!=null&&provider.Cli!=null?provider.Name:Get("model")};
                     store.UpdateProfile(updated);
                     if(key!="")store.SaveKey(p.Id,key,Profile.Endpoint);
                     if(updated!=p)session="default";
                     break;
-                case "forget":store.ForgetKey(Profile.Id,Profile.Endpoint);break;
+                case "forget":store.ForgetKey(Profile.Id,Get("endpoint"));break;
                 case "send":
                     if(root=="")throw new ArgumentException("Выберите папку проекта.");
                     if(!await SendTurn(Get("text"),m.GetProperty("web").GetBoolean()))return;break;
@@ -135,6 +139,7 @@ sealed class Studio : Form
         }catch(OperationCanceledException){Post(new{type="error",message="Запрос остановлен или истекло время ожидания."});}
         catch(Exception ex){
             Post(new{type="error",message=ex switch {
+                System.ComponentModel.Win32Exception=>"Не удалось запустить CLI. Проверьте установку приложения.",
                 HttpRequestException=>"Сервер недоступен. Запустите локальный сервер или проверьте адрес API.",
                 ArgumentException or InvalidOperationException=>ex.Message,
                 JsonException or KeyNotFoundException=>"Сервер не вернул список моделей OpenAI. Можно ввести ID вручную.",
@@ -153,8 +158,23 @@ sealed class Studio : Form
                 Post(new{type="review",title,details});
                 try{return await pending.Task.WaitAsync(cts.Token);}finally{pending=null;}
             }
-            var result=await host.RunAsync(root,p.Endpoint,p.Model,store.ReadKey(p.Id,p.Endpoint),index.ToString(),text,
+            string result;
+            var provider=Providers.Find(p.Endpoint);
+            if(provider?.Cli is string cli){
+                var path=Subscription.Locate(cli)??throw new ArgumentException($"Не найден {cli}.exe");
+                var detail=$"{path}\n\nПапка: {root}\n\nCLI получит запрос и недавнюю историю этого чата. Он может читать файлы проекта. Действуют настройки и лимиты внешнего CLI. Подтверждения инструментов Canterlot не применяются."+
+                    (cli=="copilot"?" Текст запроса будет виден в аргументах процесса.":"");
+                if(!await Review("Передать задачу в "+provider.Name+"?",detail))throw new ArgumentException("Передача отменена.");
+                Post(new{type="event",kind="status",value="Ожидаю ответ · "+provider.Name});
+                var prior=string.Join("\n",history.TakeLast(8).Select(h=>h.Role+": "+h.Text));
+                var budget=Math.Max(0,25000-text.Length);
+                if(prior.Length>budget)prior=prior[^budget..];
+                result=await Subscription.Run(cli,root,p.Prompt+"\nИстория диалога:\n"+prior+"\nЗапрос пользователя:\n"+text,cts.Token);
+            }else{
+            Providers.RequireKey(provider,store.ReadKey(p.Id,p.Endpoint)??"",false);
+            result=await host.RunAsync(root,p.Endpoint,p.Model,store.ReadKey(p.Id,p.Endpoint),index.ToString(),text,
                 history.Select(h=>(h.Role,h.Text)).ToArray(),Review,(kind,value)=>Post(new{type="event",kind,value}),cts.Token,"single",web);
+            }
             if(result.Length>32768){
                 Post(new{type="long",result});
                 return false;
