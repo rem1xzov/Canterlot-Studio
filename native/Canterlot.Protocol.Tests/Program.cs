@@ -13,7 +13,7 @@ if(args.Length>0 && args[0]=="child"){
     if(args[1]=="stop"){await Task.Delay(Timeout.Infinite);return 1;}
     Emit(new{type="status",text="Работаю"});Emit(new{type="delta",text="<th"});Emit(new{type="delta",text="ink>private</think>hello\n"});
     const string id="8f27682ffb1b42b398578202b88a37ea";
-    if(args[1] is "approve" or "reject"){
+    if(args[1] is "approve" or "reject" or "partial"){
         const string readId="f304be65751642e59852443ecb2f674f";
         Emit(new{type="tool",id=readId,name="file_read",args=new{path="demo.txt"}});
         var read=JsonDocument.Parse(Console.ReadLine()!).RootElement;
@@ -21,7 +21,12 @@ if(args.Length>0 && args[0]=="child"){
     }
     Emit(new{type="tool",id,name="file_write",args=new{path="demo.txt",content="changed"}});
     var r=JsonDocument.Parse(Console.ReadLine()!).RootElement;
-    if(r.GetProperty("id").GetString()!=id||r.GetProperty("error").GetBoolean()!=(args[1]!="approve"))return 11;
+    if(r.GetProperty("id").GetString()!=id||r.GetProperty("error").GetBoolean()!=(args[1] is not ("approve" or "partial")))return 11;
+    if(args[1]=="partial"){Emit(new{type="error",text="private failure"});return 2;}
+    if(args[1]=="reject"){
+        Emit(new{type="tool",id=Guid.NewGuid().ToString("N"),name="file_write",args=new{path="demo.txt",content="changed"}});
+        if(!JsonDocument.Parse(Console.ReadLine()!).RootElement.GetProperty("error").GetBoolean())return 13;
+    }
     Emit(new{type="done",status="completed",text="<think>hidden</think>Hello sentinel-secret-value"});return 0;
 }
 var root=Directory.CreateTempSubdirectory("canterlot-cs-tests-").FullName;int count=0;
@@ -97,6 +102,15 @@ try{
       var result=await Child(scenario).RunAsync(root,"http://127.0.0.1:1234/v1","mock","sentinel-secret-value","0","test",h,(t,b)=>{seen++;return Task.FromResult(scenario!="reject");},(k,v)=>{if(k=="delta")visible+=v;},default,stage);
       Check(result=="Hello [redacted]"&&visible=="hello\n"&&seen==(scenario=="policy"?0:1)&&File.ReadAllText(path)==(scenario=="approve"?"changed":"old"),"end-to-end transport: "+scenario+"/"+stage);
   }
+  File.WriteAllText(path,"old");bool partialEvent=false;
+  var partial=await Child("partial").RunAsync(root,"http://localhost/v1","mock","sentinel-secret-value","0","test",h,(_,_)=>Task.FromResult(true),(k,v)=>partialEvent|=k=="partial",default);
+  Check(partialEvent&&partial.Contains("Неполный результат")&&!partial.Contains("private failure")&&File.ReadAllText(path)=="changed","partial save retained and failure redacted");
+  var schedule=new List<TeamStep>();
+  var adaptive=await TeamOrchestrator.RunAsync(["princess-celestia","rainbow-dash","fluttershy"],"Implement the requested change",(call,_)=>{
+    if(call.Stage=="implement")call.Context.Record("bash",J(new{command="node --test"}),"exit 0",false,true);
+    return Task.FromResult("done");
+  },schedule.Add,default);
+  Check(adaptive.Complete&&adaptive.Calls==2&&schedule.Any(s=>s.Status=="skipped"&&s.MemberId=="fluttershy"),"adaptive team reuses verified check");
   using(var c=new CancellationTokenSource(350)){try{await Child("stop").RunAsync(root,"http://localhost/v1","mock","sentinel-secret-value","0","test",h,(_,_)=>Task.FromResult(false),(_,_)=>{},c.Token);throw new Exception("Stop did not cancel");}catch(OperationCanceledException){Check(c.IsCancellationRequested,"Stop breaks blocked host");}}
   Console.WriteLine($"{count} checks passed.");return 0;
 }finally{Directory.Delete(root,true);}

@@ -37,11 +37,22 @@ public sealed class StudioHost
         if(allowWeb && (search!=null || legacyEncyclopedia) && stage is ("single" or "implement" or "chat")) permitted.AddRange(["web_search","fetch_web_page"]);
         var entries=history.Where(h=>h.Role is "user" or "assistant").TakeLast(40).Reverse().ToArray();
         var buffer=new List<object>();int chars=0;
-        foreach(var h in entries){if(h.Content==null || h.Content.Length>32000 || chars+h.Content.Length>48000) break; chars+=h.Content.Length;buffer.Add(new{role=h.Role,content=redact.Clean(h.Content)});}
+        foreach(var h in entries){if(h.Content==null || h.Content.Length>32000 || chars+h.Content.Length>(team?.Phase=="work"?16000:48000)) break; chars+=h.Content.Length;buffer.Add(new{role=h.Role,content=redact.Clean(h.Content)});}
         buffer.Reverse(); if(buffer.Count>0 && entries[buffer.Count-1].Role!="user") buffer.RemoveAt(0);
         var voice=CharacterVoice.FromProfile(profile) ?? throw new ArgumentException("Неизвестный профиль.");
         if(team is not null && (team.MemberId!=voice.Id || team.Stage!=stage || allowWeb || picture is not null)) throw new ArgumentException("Состав, разрешения или формат командного хода изменились.");
-        var tools=new WorkspaceTools(workspace,redact,review,allowWeb ? search : null);
+        var refusals=team?.Refusals??new HashSet<string>(StringComparer.Ordinal);
+        bool denied=false;
+        async Task<bool> Confirm(string title,string details){
+            var digest=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(title+"\n"+details)));
+            if(!refusals.Contains(digest)&&await review(title,details))return true;
+            refusals.Add(digest);
+            denied=true;
+            return false;
+        }
+        var tools=new WorkspaceTools(workspace,redact,Confirm,allowWeb ? search : null);
+        int saves=0;
+        bool? checkedOk=null;
         var ps=launch(); SafeEnvironment(ps,false); InheritHostRuntime(ps); ps.UseShellExecute=false;ps.CreateNoWindow=true;ps.RedirectStandardOutput=true;ps.RedirectStandardInput=true;ps.RedirectStandardError=true;
         ps.StandardInputEncoding=new UTF8Encoding(false); ps.StandardOutputEncoding=new UTF8Encoding(false,true);
         using var proc=new Process{StartInfo=ps};using var deadline=CancellationTokenSource.CreateLinkedTokenSource(token);deadline.CancelAfter(TimeSpan.FromMinutes(8));
@@ -67,7 +78,14 @@ public sealed class StudioHost
                         var args=f.GetProperty("args"); var result=new ToolResult("Инструмент не разрешён для этого этапа.",true);
                         if(permitted.Contains(name)){
                             onEvent("tool",name);
+                            int previousDenials=refusals.Count;
                             result=await tools.RunAsync(name,args,deadline.Token);
+                            if(result.Executed && result.Text.Length>4000)
+                                result=result with {Text=result.Text[..1600]+"\n[вывод сокращён]\n"+result.Text[^2200..]};
+                            if(result.Snapshot!=null){saves++;checkedOk=null;}
+                            if(result.Executed)checkedOk=!result.Error;
+                            if(result.Error && refusals.Count>previousDenials && !result.Executed)
+                                result=result with {Text=result.Text+" Do not retry denied actions. Finish with verified facts if blocked."};
                             team?.NoteToolResult(name,result.Text,result.Error,result.Executed);
                             team?.Record(name,args,redact.Clean(result.Text),result.Error,result.Executed);
                             if(result.Snapshot!=null||result.Executed&&!result.Error)recent.Clear();
@@ -87,6 +105,13 @@ public sealed class StudioHost
                         if(f.GetProperty("status").GetString()!="completed") throw new OperationCanceledException(deadline.Token);
                         var final=f.GetProperty("text").GetString()??"";string streamed=stream.Finish();
                         return string.IsNullOrEmpty(final)?streamed:VisibleStream.Canonical(final,redact);
+                    case "error" when saves>0||checkedOk.HasValue:
+                        deadline.Token.ThrowIfCancellationRequested();
+                        if(team!=null)team.Partial=true;
+                        onEvent("partial","Не удалось завершить отчёт");
+                        return $"Неполный результат. Ядро не завершило отчёт. Подтверждённых сохранений: {saves}. "+
+                            (checkedOk==true?"Последняя команда завершилась успешно.":checkedOk==false?"Последняя команда завершилась с ошибкой.":"После изменений проверка не подтверждена.")+
+                            (denied?" Часть действий отклонена.":"")+" Выполнение всей задачи не подтверждено.";
                     case "error":throw new InvalidOperationException("Ядро не завершило запрос. Проверьте адрес модели, доступ и журнал действий.");
                     default:throw new InvalidDataException("Недопустимый ответ ядра.");
                 }

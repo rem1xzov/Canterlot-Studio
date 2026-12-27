@@ -29,12 +29,19 @@ public sealed class TeamContext
     public string Phase { get; }
     public string Coordinator { get; }
     internal bool IsWorker => Phase == "work" || Stage == "test";
+    internal HashSet<string> Refusals { get; set; } = new(StringComparer.Ordinal);
+    internal bool TestsPassed { get; private set; }
+    internal bool Partial { get; set; }
     int saves, commands;
     readonly List<string> facts = new();
     internal IReadOnlyList<string> Facts => facts;
     internal void Record(string tool,JsonElement args,string output,bool error,bool executed)
     {
         string? fact=null;
+        if(!error && tool is ("file_write" or "str_replace_editor"))TestsPassed=false;
+        if(tool=="bash" && executed)
+            TestsPassed=!error && args.TryGetProperty("command",out var cmd) &&
+                cmd.GetString()?.Trim() is ("npm test" or "node --test" or "dotnet test" or "pytest" or "cargo test" or "go test ./...");
         if(!error && tool is ("file_write" or "str_replace_editor") && output.StartsWith("Сохранено: ",StringComparison.Ordinal))
             fact="saved "+output["Сохранено: ".Length..].Trim();
         if(!error && tool=="file_read" && args.TryGetProperty("path",out var path))

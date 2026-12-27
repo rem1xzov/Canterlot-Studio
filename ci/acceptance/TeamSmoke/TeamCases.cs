@@ -83,7 +83,7 @@ static class TeamCases
             stages.Add(c);if(c.MemberId==Rainbow)throw new IOException("sensitive exception marker");
             return Task.FromResult("Report from "+c.MemberId);
         },statuses.Add,ct);
-        Check(!partial.Complete&&stages.First().MemberId==Leader&&stages.Last().Phase=="synthesize"&&statuses.Any(s=>s.MemberId==Rainbow&&s.Status=="failed"),"Member failure disappeared or reran");
+        Check(!partial.Complete&&statuses.First().MemberId==Leader&&statuses.First().Phase=="plan"&&stages.Select(c=>c.MemberId).SequenceEqual([Rainbow,Qa,Leader])&&stages.Last().Phase=="synthesize"&&statuses.Any(s=>s.MemberId==Rainbow&&s.Status=="failed"),"Member failure disappeared or reran");
         Check(!partial.Text.Contains("sensitive exception marker")&&!statuses.Any(s=>s.Detail.Contains("sensitive exception marker")),"Raw exception leaked");
         var recovery=new List<TeamCall>();
         var resumed=await TeamOrchestrator.RunAsync([Leader,Rainbow,"sunset-shimmer",Qa],Query,(c,_)=>{

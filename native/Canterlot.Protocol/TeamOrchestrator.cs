@@ -15,7 +15,7 @@ public static class TeamOrchestrator
     public const int MaxStageCalls = 12;
     public static readonly TimeSpan Deadline = TimeSpan.FromMinutes(20);
     const int PromptLimit = 32000;
-    const int ReportLimit = 650;
+    const int ReportLimit = 440;
     static readonly JsonSerializerOptions HandoffJson = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     // Encode every model-authored report as one JSON value, with its identity and observed
@@ -61,14 +61,29 @@ public static class TeamOrchestrator
         var reports = new List<(TeamContext ctx,string text,bool success)>();
         int calls=0;
         bool recoveryScheduled=false;
+        var refusals=new HashSet<string>(StringComparer.Ordinal);
+        bool adaptive=lead=="princess-celestia" && ids.Count==3 && ids.Contains("fluttershy") &&
+            stages.Count(s=>s.Stage=="implement")==1 &&
+            !System.Text.RegularExpressions.Regex.IsMatch(task,@"флаттер|fluttershy|\bqa\b|independent review|независим|план работ",System.Text.RegularExpressions.RegexOptions.IgnoreCase);
         for(int index=0;index<stages.Count;index++)
         {
             var ctx=stages[index];
             token.ThrowIfCancellationRequested();
             if(lifetime.IsCancellationRequested) return Incomplete(stages,reports,calls,"Время командного хода истекло.");
+            ctx.Refusals=refusals;
+            if(adaptive && ctx.Phase=="plan"){
+                const string plan="Один разработчик выполняет правки и запускает тесты. QA подключается при отсутствии подтверждённой проверки.";
+                reports.Add((ctx,plan,true));
+                progress(new(lead,ctx.Phase,"completed",plan));
+                continue;
+            }
+            if(adaptive && ctx.Stage=="test" && reports[^1].success && reports[^1].ctx.TestsPassed && refusals.Count==0){
+                progress(new(ctx.MemberId,ctx.Phase,"skipped","Разработчик уже запустил тесты после правок"));
+                continue;
+            }
             string prompt=task;
             if(ids.Count>1){
-                bool qa=ids.Contains("fluttershy");
+                bool qa=!adaptive && ids.Contains("fluttershy");
                 string instruction=ctx.Phase switch {
                     "plan" when ctx.Stage=="plan" => "Delegate from the request alone. No exploration. One owner per deliverable. Answer in at most 60 words. Leave all edits to the implementer and checks to QA.",
                     "synthesize" => "Summarize in 100 words from the ledger. Do not repeat investigation. Distinguish observed actions from claims. Identify missing checks.",
@@ -86,7 +101,7 @@ public static class TeamOrchestrator
                 // schedule a follow-up, or decide which previous teammate went missing.
                 var b=new StringBuilder(prompt).Append(header);
                 var ledger=reports.SelectMany(x=>x.ctx.Facts.Select(f=>x.ctx.MemberId+" "+f)).ToArray();
-                int remaining=1400;
+                int remaining=950;
                 foreach(var fact in ledger.Where(f=>!f.Contains(" read ")).Reverse().Concat(ledger.Where(f=>f.Contains(" read ")).Reverse())){
                     string line=JsonSerializer.Serialize(fact,HandoffJson);
                     if(line.Length+2>remaining)continue;
@@ -104,6 +119,7 @@ public static class TeamOrchestrator
             {
                 string text=await invoke(phase,lifetime.Token);
                 lifetime.Token.ThrowIfCancellationRequested();
+                if(ctx.Partial)throw new InvalidDataException();
                 if(string.IsNullOrWhiteSpace(text)) throw new InvalidDataException();
                 reports.Add((ctx,Clip(text,64000),true));
                 progress(new(ctx.MemberId,ctx.Phase,"completed","Отчёт получен"));
