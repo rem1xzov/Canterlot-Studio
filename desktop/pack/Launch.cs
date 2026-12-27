@@ -8,8 +8,8 @@ using System.Security.Cryptography;
 using System.Windows.Forms;
 [assembly:AssemblyTitle("Canterlot Studio")]
 [assembly:AssemblyProduct("Canterlot Studio")]
-[assembly:AssemblyVersion("0.4.3.0")]
-[assembly:AssemblyFileVersion("0.4.3.0")]
+[assembly:AssemblyVersion("0.4.4.0")]
+[assembly:AssemblyFileVersion("0.4.4.0")]
 class Launch {
  static bool Ready(string app){
   var runtime=Path.Combine(app,"runtime");
@@ -103,6 +103,11 @@ class Launch {
     if(!Ready(tmp))throw new IOException("Official runtime or application incomplete; nothing installed.");
     try{Directory.Move(tmp,app);}catch(IOException){if(!Ready(app))throw;}
    }
+   // A pinned taskbar shortcut can start the cached UI directly without this environment.
+   // Record the exact original outer launcher even when no cache extraction was needed.
+   // Read-only cache / storage errors must not prevent using the already extracted app.
+   try{LauncherRecord.Save(app,asm.Location,asm.ManifestModule.ModuleVersionId,asm.GetName().Version);}
+   catch(IOException){}catch(UnauthorizedAccessException){}catch(System.Security.SecurityException){}
    var proc=new ProcessStartInfo(Path.Combine(app,"Canterlot.Studio.exe")){UseShellExecute=false,WorkingDirectory=app};
    proc.EnvironmentVariables["DOTNET_ROOT_X64"]=proc.EnvironmentVariables["DOTNET_ROOT"]=Path.Combine(app,"runtime");
    proc.EnvironmentVariables["CANTERLOT_LAUNCHER"]=asm.Location;

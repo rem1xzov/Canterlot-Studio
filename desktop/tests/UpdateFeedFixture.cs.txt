@@ -1,0 +1,41 @@
+// Copied ONLY into temporary Windows-update acceptance source trees. Never part of a release.
+// Simulate GitHub's exact allowed requests with locally supplied, immutable candidate bytes.
+using System.Net;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Canterlot.Update;
+
+internal sealed class UpdateFeedFixture : HttpMessageHandler
+{
+    readonly string candidate=Environment.GetEnvironmentVariable("CANTERLOT_CI_CANDIDATE")??throw new InvalidOperationException("Missing CI fixture");
+    readonly string version=Environment.GetEnvironmentVariable("CANTERLOT_CI_VERSION")??throw new InvalidOperationException("Missing CI fixture version");
+    readonly string expected=Environment.GetEnvironmentVariable("CANTERLOT_CI_CANDIDATE_SHA")??throw new InvalidOperationException("Missing CI fixture hash");
+    readonly string log=Environment.GetEnvironmentVariable("CANTERLOT_CI_FEED_LOG")??throw new InvalidOperationException("Missing CI fixture log");
+    internal static HttpClient Create()
+    {
+        if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true"||Environment.GetEnvironmentVariable("CANTERLOT_DISPOSABLE_USER")!="1")throw new InvalidOperationException("Disposable CI only.");
+        return new HttpClient(new UpdateFeedFixture()){Timeout=TimeSpan.FromMinutes(2)};
+    }
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage req,CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        const string name="Canterlot-Studio.exe";
+        var address=$"https://github.com/rem1xzov/Canterlot-Studio/releases/download/v{version}/{name}";
+        if(req.Method!=HttpMethod.Get)throw new IOException("Unexpected fixture method");
+        HttpContent payload;
+        if(req.RequestUri!.AbsoluteUri==ReleaseFeed.Api)
+        {
+            long length=new FileInfo(candidate).Length;
+            payload=new StringContent(JsonSerializer.Serialize(new{tag_name="v"+version,draft=false,prerelease=false,assets=new[]{new{name,browser_download_url=address,digest="sha256:"+expected,size=length}}}));
+        }
+        else if(req.RequestUri.AbsoluteUri==address)
+        {
+            using var stream=File.OpenRead(candidate);
+            if(!Convert.ToHexString(SHA256.HashData(stream)).Equals(expected,StringComparison.OrdinalIgnoreCase))throw new IOException("Candidate bytes changed");
+            File.AppendAllText(log,"download\n");
+            payload=new StreamContent(File.OpenRead(candidate));
+        }
+        else throw new IOException("Unexpected fixture URL");
+        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=payload});
+    }
+}

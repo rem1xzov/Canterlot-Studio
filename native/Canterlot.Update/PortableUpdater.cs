@@ -1,6 +1,4 @@
 using System.Diagnostics;
-using System.Reflection.Metadata;
-using System.Reflection.PortableExecutable;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -8,21 +6,13 @@ namespace Canterlot.Update;
 
 // The portable distribution consists of ONE downloaded .exe. The running UI lives in a
 // different, immutable per-build cache. Never update that cache or the user's Studio profile.
-internal sealed class PortableUpdater(HttpClient http, string launcher, string current, Guid cacheId)
+internal sealed class PortableUpdater(HttpClient http, string launcher, string current, Guid cacheId, string? originalDigest=null)
 {
     const string ReadyVar = "CANTERLOT_PORTABLE_READY", FailedVar = "CANTERLOT_PORTABLE_FAILED";
     internal Task<UpdateOffer?> Check(CancellationToken ct) => new ReleaseFeed(http).Latest(current,ct,portable:true);
-    internal static PortableUpdater Create(HttpClient http,string version)
+    internal static PortableUpdater Create(HttpClient http,string version,PortableLauncherPath context,PortableLauncherPath.Candidate selected)
     {
-        var root=Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
-        var cache=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Canterlot Studio","Portable");
-        var path=Environment.GetEnvironmentVariable("CANTERLOT_LAUNCHER");
-        if(!OperatingSystem.IsWindows() || String.IsNullOrEmpty(path) || !Path.IsPathFullyQualified(path) ||
-            !string.Equals(Path.GetDirectoryName(root),cache,StringComparison.OrdinalIgnoreCase) ||
-            !string.Equals(Environment.ProcessPath,Path.Combine(root,"Canterlot.Studio.exe"),StringComparison.OrdinalIgnoreCase) ||
-            !Guid.TryParseExact(Path.GetFileName(root),"N",out var id))
-            throw new InvalidOperationException("Для установки запустите скачанный Canterlot-Studio.exe.");
-        return new PortableUpdater(http,path,version,id);
+        return new(http,selected.Path,version,context.CacheId,selected.Digest);
     }
     internal static void SignalReady() => Signal(ReadyVar);
     static void Signal(string variable)
@@ -33,17 +23,10 @@ internal sealed class PortableUpdater(HttpClient http, string launcher, string c
         try{using var handle=EventWaitHandle.OpenExisting(@"Local\Canterlot-"+id.ToString("N"));handle.Set();}
         catch(WaitHandleCannotBeOpenedException){} catch(UnauthorizedAccessException){}
     }
-    static Guid Identity(string path,Version version)
+    static void CheckIdentity(PortableLauncherPath.Candidate launcher,Version expected,Guid id,string digest)
     {
-        PackageTree.NoLinks(path);
-        using var stream=File.OpenRead(path);
-        using var pe=new PEReader(stream);
-        if(!pe.HasMetadata)throw new InvalidDataException("Файл не является переносной сборкой Canterlot Studio.");
-        var meta=pe.GetMetadataReader();
-        if(!meta.IsAssembly || meta.GetAssemblyDefinition().Version!=new Version(version.Major,version.Minor,version.Build,0) ||
-           FileVersionInfo.GetVersionInfo(path).ProductName!="Canterlot Studio")
-            throw new InvalidDataException("Версия или тип файла не совпадает. Исходный EXE не заменён.");
-        return meta.GetGuid(meta.GetModuleDefinition().Mvid);
+        if(launcher.Version!=expected || launcher.Id!=id || !PortableLauncherPath.SameDigest(launcher.Digest,digest))
+            throw new InvalidDataException("Исходный EXE уже изменён. Обновление отменено; файл не заменён.");
     }
     internal async Task Install(UpdateOffer offer,CancellationToken ct,TimeSpan? fixtureTimeout=null)
     {
@@ -58,12 +41,16 @@ internal sealed class PortableUpdater(HttpClient http, string launcher, string c
         if(!gate.WaitOne(0))throw new InvalidOperationException("Другое окно уже обновляет приложение.");
         var stem=Path.Combine(dir,".canterlot-update-"+Guid.NewGuid().ToString("N"));
         var stage=stem+".download";var backup=stem+".previous.exe";
-        bool replaced=false;bool ready=false;
+        bool replaced=false;bool ready=false;string? beforeDigest=null;
         try{
-            if(Identity(path,from)!=cacheId)throw new InvalidDataException("Исходный EXE уже изменён. Откройте актуальную копию вручную.");
+            var before=PortableLauncherPath.Inspect(path);
+            var digest=originalDigest??before.Digest;beforeDigest=digest;
+            CheckIdentity(before,from,cacheId,digest);
             await new ReleaseFeed(http).Download(offer,stage,ct);
-            var nextId=Identity(stage,to);if(nextId==cacheId)throw new InvalidDataException("Неожиданная сборка обновления.");
-            if(Identity(path,from)!=cacheId)throw new InvalidDataException("Файл запуска изменён. Обновление отменено.");
+            var next=PortableLauncherPath.Inspect(stage,exe:false);
+            var nextId=next.Id;
+            if(nextId==cacheId||next.Version!=to||!PortableLauncherPath.SameDigest(next.Digest,offer.Digest))throw new InvalidDataException("Неожиданная сборка обновления.");
+            CheckIdentity(PortableLauncherPath.Inspect(path),from,cacheId,digest);
             ct.ThrowIfCancellationRequested();
             string readyId=Guid.NewGuid().ToString("N"),failedId=Guid.NewGuid().ToString("N");
             using var signal=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\Canterlot-"+readyId);
@@ -71,13 +58,14 @@ internal sealed class PortableUpdater(HttpClient http, string launcher, string c
             PackageTree.NoLinks(dir);PackageTree.NoLinks(stage);PackageTree.NoLinks(path);
             File.Replace(stage,path,backup);replaced=true;
             try{
+                CheckIdentity(PortableLauncherPath.Inspect(backup),from,cacheId,digest);
                 var start=new ProcessStartInfo(path){UseShellExecute=false,WorkingDirectory=dir};
                 start.Environment[ReadyVar]=readyId;start.Environment[FailedVar]=failedId;
                 Process started;
                 // Validate the final path again, and keep it open without write/delete sharing
                 // until CreateProcess has mapped the exact bytes into the child.
                 PackageTree.NoLinks(path);
-                using(var verified=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read)){
+                using(var verified=PortableLauncherPath.OpenLocal(path,true)){
                     if(!CryptographicOperations.FixedTimeEquals(await SHA256.HashDataAsync(verified,ct),Convert.FromHexString(offer.Digest)))
                         throw new InvalidDataException("Скачанный файл изменён до запуска.");
                     started=Process.Start(start)??throw new IOException("Новая версия не запустилась.");
@@ -90,7 +78,8 @@ internal sealed class PortableUpdater(HttpClient http, string launcher, string c
             }catch(Exception e){
                 // Restore only if this exact transaction still owns both files (a user may move either).
                 try{
-                    if(Identity(path,to)!=nextId || Identity(backup,from)!=cacheId)throw new IOException();
+                    CheckIdentity(PortableLauncherPath.Inspect(path),to,nextId,offer.Digest);
+                    CheckIdentity(PortableLauncherPath.Inspect(backup),from,cacheId,digest);
                     File.Replace(backup,path,null);
                 }catch(Exception rollback){throw new IOException($"Не удалось вернуть предыдущий EXE. Он сохранён здесь: {backup}",new AggregateException(e,rollback));}
                 throw new IOException("Новая версия не открылась. Предыдущий EXE восстановлен.",e);
@@ -98,7 +87,11 @@ internal sealed class PortableUpdater(HttpClient http, string launcher, string c
         }finally{
             // Content, chats and credentials are never touched. Keep the backup on any uncertain outcome.
             if(!replaced)TryDelete(stage);
-            if(ready)TryDelete(backup);
+            if(ready && File.Exists(backup)){
+                // Do not delete an unexpectedly changed backup after launch.
+                try{CheckIdentity(PortableLauncherPath.Inspect(backup),from,cacheId,originalDigest??beforeDigest!);TryDelete(backup);}
+                catch(Exception e)when(e is IOException or InvalidDataException or UnauthorizedAccessException or BadImageFormatException){}
+            }
             gate.Release();
         }
     }

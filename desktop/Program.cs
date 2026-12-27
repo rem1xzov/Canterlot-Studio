@@ -96,7 +96,7 @@ sealed partial class Studio : Form
             if(updates.Installing)return;
             if(action=="update_install"){
                 if(active!=null||testing||MicBusy){Post(new{type="error",message="Дождитесь окончания текущей задачи перед обновлением."});return;}
-                if(await updates.Install(Post))Close();
+                if(await updates.Install(Post,this))Close();
                 return;
             }
             if(active!=null||testing){Post(new{type="error",message="Дождитесь завершения текущей операции."});return;}

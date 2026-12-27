@@ -33,7 +33,7 @@ try {
   if($rel -match '(^runtime/|(^|/)(coreclr|hostfxr|hostpolicy|vcruntime140_cor3|D3DCompiler_47_cor3|wpfgfx_cor3|PresentationNative_cor3)\.dll$|(^|/)dotnet\.exe$|\.(pdb|cs|py|key|pem|pfx)$)'){throw "Unexpected runtime or development file in portable distributable: $rel"}
  }
  [IO.Compression.ZipFile]::CreateFromDirectory($stage,$zip,[IO.Compression.CompressionLevel]::Fastest,$false)
- & "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /codepage:65001 /target:winexe /platform:x64 /optimize /win32icon:assets\studio.ico "/resource:$zip,payload" /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll /reference:System.Drawing.dll "/out:$Out" pack\Launch.cs $generated
+ & "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /codepage:65001 /target:winexe /platform:x64 /optimize /win32icon:assets\studio.ico "/resource:$zip,payload" /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll /reference:System.Drawing.dll "/out:$Out" pack\Launch.cs pack\LauncherRecord.cs $generated
  if($LASTEXITCODE){throw 'Portable build failed'}
  Get-Item $Out | Select-Object FullName,Length
 } finally {

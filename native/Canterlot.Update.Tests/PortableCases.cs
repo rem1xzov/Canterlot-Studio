@@ -7,6 +7,8 @@ using System.Text.Json;
 
 internal static class PortableCases
 {
+    [System.Runtime.InteropServices.DllImport("kernel32.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode,SetLastError=true)]
+    static extern bool CreateHardLink(string link,string existing,IntPtr security);
     const string Name="Canterlot-Studio.exe";
     static string Link(string version)=>$"https://github.com/rem1xzov/Canterlot-Studio/releases/download/v{version}/{Name}";
     static string Meta(string ver,byte[] bytes,string? digest=null,string? url=null,bool pre=false) =>
@@ -46,6 +48,31 @@ internal static class PortableCases
             var bad=File.ReadAllBytes(args[2]);var id=Mvid(args[0]);
             string target=Path.Combine(temp.FullName,"Моя студия (2).exe"),marker=Path.Combine(temp.FullName,"my-work-and-chats.json");
             File.WriteAllText(marker,"keep");File.WriteAllBytes(target,old);
+            var sourceCache=Path.Combine(temp.FullName,id.ToString("N"));
+            Directory.CreateDirectory(sourceCache);
+            var context=new PortableLauncherPath(sourceCache,id,current);
+            Check(context.ReadOrigin()==null,"pre-fix cache without a marker can use explicit validated file selection");
+            var validated=context.Validate(target);
+            Check(validated.Path==target && validated.Id==id,"explicit selection requires same running build");
+            LauncherRecord.Save(sourceCache,target,id,new Version(current));
+            var recorded=context.ReadOrigin()??throw new InvalidDataException("missing valid durable path");
+            Check(recorded.Path==target && context.TryValidate(recorded.Path,recorded)!=null,"same original EXE saved then recovered from real marker format");
+            string copy=Path.Combine(temp.FullName,"renamed copy.exe");
+            File.Copy(target,copy);
+            Check(context.Validate(copy,recorded).Digest==validated.Digest,"moved original has same build and SHA-256");
+            await File.AppendAllTextAsync(copy,"modified PE overlay");
+            await Reject(()=>Task.Run(()=>context.Validate(copy,recorded)),"same MVID and version but tampered bytes");
+            File.Delete(copy);
+            await Reject(()=>Task.Run(()=>context.Validate(args[1],recorded)),"newer version cannot be overwritten by previous cached editor");
+            await Reject(()=>Task.Run(()=>new PortableLauncherPath(sourceCache,Guid.NewGuid(),current).Validate(target)),"stale build from unrelated cache");
+            string hardlink=Path.Combine(temp.FullName,"link.exe");
+            Check(CreateHardLink(hardlink,target,IntPtr.Zero),"created disposable hard-link negative fixture");
+            await Reject(()=>Task.Run(()=>context.Validate(hardlink)),"linked launcher cannot be selected");
+            File.Delete(hardlink);
+            await Reject(()=>Task.Run(()=>context.Validate(target+":alternate")),"alternate file stream cannot be selected");
+            File.AppendAllText(Path.Combine(sourceCache,LauncherRecord.Name),"\ninvalid");
+            Check(context.ReadOrigin()==null,"malformed marker cannot select or authorize a path");
+            Directory.Delete(sourceCache,true);
             async Task Run(byte[] candidate,Guid origin,string? digest=null){
                 using var http=Client(Meta(next,candidate,digest),next,candidate);var u=new PortableUpdater(http,target,current,origin);
                 var offered=(await u.Check(default))!;await u.Install(offered,default,TimeSpan.FromSeconds(110));
