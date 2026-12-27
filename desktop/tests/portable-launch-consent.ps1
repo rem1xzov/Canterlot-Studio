@@ -1,11 +1,24 @@
 #Requires -Version 5.1
 # Only the disposable Windows CI profile. Never use a real user's local runtime/cache.
-param([Parameter(Mandatory)][string]$Product,[ValidateSet('decline','accept')][string]$Choice='accept')
+param([Parameter(Mandatory)][string]$Product,[ValidateSet('decline','accept','diagnose')][string]$Choice='accept')
 $ErrorActionPreference='Stop'
 if($env:GITHUB_ACTIONS -ne 'true' -or $env:CANTERLOT_DISPOSABLE_USER -ne '1'){throw 'Disposable CI profile is required.'}
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 $exe=(Resolve-Path -LiteralPath $Product).Path
+$exeFolder=Split-Path $exe
+if($Choice -eq 'diagnose') {
+ $launchers=@(Get-Process -Name 'Canterlot-Studio','Canterlot.Studio' -ErrorAction SilentlyContinue)
+ foreach($p in $launchers) {
+  Write-Output "PID=$($p.Id) ($($p.ProcessName))"
+  $filter=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ProcessIdProperty,$p.Id)
+  foreach($window in [System.Windows.Automation.AutomationElement]::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children,$filter)) {
+   Write-Output "Window: $($window.Current.Name)"
+   foreach($c in $window.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition) | Select-Object -First 12) { if($c.Current.Name){Write-Output "  $($c.Current.AutomationId): $($c.Current.Name)"} }
+  }
+ }
+ return
+}
 $deadline=[DateTime]::UtcNow.AddSeconds(35)
 $window=$null
 # The Node smoke owns the launcher process. Wait for the consent from that exact executable.

@@ -6,6 +6,28 @@ const path = require('node:path');
 const {spawn,execFile} = require('node:child_process');
 const {promisify}=require('node:util');
 const execute=promisify(execFile);
+const launched=new Set();
+function launch(product,env){
+  const child=spawn(product,[],{cwd:path.dirname(product),stdio:'ignore',env});
+  launched.add(child);child.once('exit',()=>launched.delete(child));
+  // Avoid a hidden modal keeping the test process alive after a bounded step fails.
+  child.unref();
+  const exit=new Promise((ok,fail)=>{child.once('exit',ok);child.once('error',fail)});
+  return {child,exit};
+}
+async function bounded(promise,description,ms=20000){
+  let t;
+  try {return await Promise.race([promise,new Promise((_,fail)=>{t=setTimeout(()=>fail(Error('Timed out: '+description)),ms)})]);}
+  finally {clearTimeout(t);}
+}
+async function diagnose(){
+  try {
+    const r=await execute('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',path.join(__dirname,'portable-launch-consent.ps1'),'-Product',path.resolve(process.argv[2]),'-Choice','diagnose'],{timeout:10000});
+    console.log(r.stdout);
+  }catch(e){console.error('UI diagnosis unavailable:',String(e));}
+}
+async function cleanup(){await diagnose();for(const child of launched){try{child.kill();}catch{} }}
+
 const {createServer} = require('node:net');
 const {setTimeout: delay} = require('node:timers/promises');
 const {chromium} = require('playwright-core');
@@ -25,25 +47,28 @@ async function main() {
   await assert.rejects(fs.stat(base),{code:'ENOENT'},'Product profile already exists; refusing to read or change it');
   const env={...process.env};
   const consent=choice=>execute('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',path.join(__dirname,'portable-launch-consent.ps1'),'-Product',product,'-Choice',choice],{timeout:45000});
-  const refused=spawn(product,[],{cwd:path.dirname(product),stdio:'ignore',env});
-  const stopped=new Promise((resolve,reject)=>{refused.on('error',reject);refused.on('exit',resolve)});
+  const {exit:stopped}=launch(product,env);
+  console.log('Checking runtime download refusal…');
   await consent('decline');
-  await Promise.race([stopped,delay(15000).then(()=>{throw Error('Declined launcher did not stop')})]);
+  assert.equal(await bounded(stopped,'declined launcher exit',15000),0);
   await assert.rejects(fs.stat(base),{code:'ENOENT'},'Decline created a cache');
   // Use an OS-assigned port on a disposable runner. The product never enables remote debugging for users.
   const reservation = createServer();
   await new Promise((ok,fail)=>{reservation.once('error',fail);reservation.listen(0,'127.0.0.1',ok)});
   const port=reservation.address().port;
   await new Promise((ok,fail)=>reservation.close(err=>err?fail(err):ok()));
-  const child=spawn(product,[],{cwd:path.dirname(product),stdio:'ignore',env:{...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:`--remote-debugging-address=127.0.0.1 --remote-debugging-port=${port}`}});
-  await new Promise((ok,fail)=>{child.once('spawn',ok);child.once('error',fail)});
+  const {exit:firstExit}=launch(product,{...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:`--remote-debugging-address=127.0.0.1 --remote-debugging-port=${port}`});
+  console.log('Declined cleanly; checking direct Microsoft download…');
   let browser;
   try {
     await consent('accept');
+    console.log('Accepted consent; waiting for private runtime and application.');
     await waitFor(async()=>{
       const res=await fetch(`http://127.0.0.1:${port}/json/list`,{signal:AbortSignal.timeout(1500)});
       return (await res.json()).some(t=>t.url==='https://canterlot.invalid/index.html');
     },'portable launcher, downloaded private runtime and application navigation',300000);
+    assert.equal(await bounded(firstExit,'first launcher exit'),0);
+    console.log('Private runtime acquired and actual application started.');
     // Use this product's single debug target; no proxy or account is touched.
     browser=await chromium.connectOverCDP(`http://127.0.0.1:${port}`,{timeout:15000});
     const page=await waitFor(()=>browser.contexts().flatMap(c=>c.pages()).find(p=>p.url()==='https://canterlot.invalid/index.html'),'real editor page');
@@ -66,17 +91,18 @@ async function main() {
     await waitFor(async()=>!(await settings.count()),'model picker closed');
     // Test the identical launcher's cache path with an outbound firewall deny for this exact EXE; the isolated WebView2 can still serve its local page.
     // The .NET cache must be reused, without asking for another download or using a system SDK.
+    console.log('Both menus passed. Checking offline cached relaunch…');
     const firewall='CanterlotStudio-0.4.1-Offline-Smoke';
     const protect="New-NetFirewallRule -DisplayName '"+firewall+"' -Direction Outbound -Action Block -Program '"+product.replaceAll("'","''")+"' | Out-Null";
     await execute('powershell.exe',['-NoProfile','-Command','$ErrorActionPreference="Stop"; '+protect],{timeout:20000});
     try {
-    const second=spawn(product,[],{cwd:path.dirname(product),stdio:'ignore',env:{...env,WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:`--remote-debugging-address=127.0.0.1 --remote-debugging-port=${port}`,HTTPS_PROXY:'http://127.0.0.1:1',HTTP_PROXY:'http://127.0.0.1:1'}});
-    const exit=await new Promise((ok,fail)=>{second.on('exit',ok);second.on('error',fail)});
+    const {exit:secondExit}=launch(product,{...env,WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:`--remote-debugging-address=127.0.0.1 --remote-debugging-port=${port}`,HTTPS_PROXY:'http://127.0.0.1:1',HTTP_PROXY:'http://127.0.0.1:1'});
+    const exit=await bounded(secondExit,'cached launcher exit');
     assert.equal(exit,0,'Cached launcher failed to start');
-    await waitFor(()=>browser.contexts().flatMap(c=>c.pages()).filter(p=>p.url()==='https://canterlot.invalid/index.html').length>=2,'second cached launch, without consent');
+    await waitFor(async()=>{const r=await fetch(`http://127.0.0.1:${port}/json/list`,{signal:AbortSignal.timeout(1500)}); const targets=await r.json(); return targets.filter(p=>p.type==='page' && p.url==='https://canterlot.invalid/index.html').length>=2},'second cached native editor target, without consent');
     assert.deepEqual(await fs.readdir(cache),versions,'Unexpected additional runtime cache created');
     } finally {await execute('powershell.exe',['-NoProfile','-Command',"Remove-NetFirewallRule -DisplayName '"+firewall+"' -ErrorAction Stop"],{timeout:20000});}
     console.log('Passed: declined without cache; consented and verified direct Microsoft download; cached repeat launch -> genuine WebView2; 11 selectable assistants, native profile switch, model picker, three subscription choices, cancellation. No model or login contacted.');
-  } finally { if(browser) await browser.close(); }
+  } finally { if(browser) await bounded(browser.close(),'CDP disconnect',10000); }
 }
-main().catch(e=>{console.error(e);process.exitCode=1;});
+main().catch(async e=>{console.error(e);await cleanup();process.exitCode=1;});

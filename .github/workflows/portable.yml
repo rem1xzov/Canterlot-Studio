@@ -51,6 +51,7 @@ jobs:
           dotnet run --project ci/acceptance/CoreSmoke -c Release -- voices $hostExe
           npm.cmd run --prefix desktop test:pickers
       - name: Exercise both pickers in the real Windows portable
+        timeout-minutes: 9
         env:
           CANTERLOT_DISPOSABLE_USER: '1'
         run: node desktop/tests/portable-windows.cjs artifacts/Canterlot-Studio.exe
