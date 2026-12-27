@@ -44,6 +44,22 @@ try{
   var conflict=new WorkspaceTools(root,data,(_,_)=>{conflictReviews++;File.WriteAllText(path,"during review");return Task.FromResult(true);});
   r=await conflict.RunAsync("file_write",J(new{path="demo.txt",content="blind",overwrite=true}),default);Check(r.Error&&conflictReviews==0&&File.ReadAllText(path)=="external edit","new agent cannot blindly overwrite existing file");
   await conflict.RunAsync("file_read",J(new{path="demo.txt"}),default);r=await conflict.RunAsync("file_write",J(new{path="demo.txt",content="proposed",overwrite=true}),default);Check(r.Error&&conflictReviews==1&&File.ReadAllText(path)=="during review","post-review stale write refused");
+  permit=false;
+  r=await Run("file_write",new{path="nested/sub/example.cs",content="alpha\r\n\tbeta\r\n"});
+  Check(r.Error&&!Directory.Exists(Path.Combine(root,"nested")),"rejected write creates no folders");
+  permit=true;
+  r=await Run("file_write",new{path="nested/sub/example.cs",content="alpha\r\n\tbeta\r\n"});
+  Check(!r.Error&&r.Snapshot!=null,"approved write creates nested directories with audit snapshot");
+  r=await Run("str_replace_editor",new{path="nested/sub/example.cs",command="str_replace",old_str="alpha\n\tbeta",new_str="first\n\tsecond"});
+  Check(!r.Error&&File.ReadAllText(Path.Combine(root,"nested/sub/example.cs"))=="first\r\n\tsecond\r\n","patch preserves CRLF and tabs");
+  r=await Run("glob",new{pattern="nested/**/*.cs"});
+  Check(r.Text=="nested/sub/example.cs","glob recursive directory match");
+  r=await Run("grep",new{pattern="SECOND",ignore_case=true,glob="*.cs",context_lines=1});
+  Check(r.Text.Contains("example.cs:1: first")&&r.Text.Contains("example.cs:2: \tsecond"),"grep context and case");
+  r=await Run("grep",new{pattern="first",path=".."});
+  Check(r.Error,"grep stays in workspace");
+  r=await Run("grep",new{pattern="["});
+  Check(r.Error,"invalid pattern fails safely");
   foreach(var name in new[]{"../outside",".git/config","keys.pem","auth.json","AUX.txt","x:b"}){var previous=reviews;r=await Run("file_write",new{path=name,content="x"});Check(r.Error&&reviews==previous,"restricted path: "+name);}
   await File.WriteAllTextAsync(Path.Combine(root,"a.txt"),"alpha\nbeta\ngamma");
   r=await Run("file_read",new{path="a.txt",offset=1,limit=1});Check(!r.Error&&r.Text.Contains("2: beta")&&!r.Text.Contains("gamma"),"bounded page");

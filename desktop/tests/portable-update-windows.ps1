@@ -5,8 +5,8 @@ $PSNativeCommandUseErrorActionPreference=$true
 if($env:GITHUB_ACTIONS -ne 'true' -or $env:CANTERLOT_DISPOSABLE_USER -ne '1'){throw 'Only disposable Windows CI is supported.'}
 $real=(Resolve-Path -LiteralPath $Product).Path
 $version=[Reflection.AssemblyName]::GetAssemblyName($real).Version
-if($version.Build -le 0){throw 'Use a prior stable fixture version'}
-$old=('{0}.{1}.{2}.0' -f $version.Major,$version.Minor,($version.Build-1))
+$old='0.4.6.0'
+if([version]$old -ge $version){throw 'Use a prior stable fixture version'}
 $tmp=[IO.Directory]::CreateTempSubdirectory('CanterlotPortableFixture').FullName
 # Force a genuinely new MVID cache expansion (the EXE is byte-identical to the
 # already-tested candidate). The public launcher must reuse its validated runtime

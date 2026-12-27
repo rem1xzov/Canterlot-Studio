@@ -16,7 +16,7 @@ using Microsoft.Extensions.Options;
 internal static class Program
 {
     internal const string Revision = "ad30a756dcbf4645275d90815432a26a42fbe92b";
-    static readonly HashSet<string> Supported = ["file_read","file_write","str_replace_editor","workspace_list_files","bash","web_search","fetch_web_page"];
+    static readonly HashSet<string> Supported = ["grep","glob","file_read","file_write","str_replace_editor","workspace_list_files","bash","web_search","fetch_web_page"];
     static readonly object OutputLock = new();
     static readonly JsonSerializerOptions Wire = new(){ Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     static void Emit(object packet) { lock(OutputLock) { Console.WriteLine(JsonSerializer.Serialize(packet, Wire)); Console.Out.Flush(); } }
@@ -79,9 +79,9 @@ internal static class Program
                 if(tools.ValueKind != JsonValueKind.Array || tools.GetArrayLength()>30) throw new InvalidDataException();
                 foreach(var tool in tools.EnumerateArray()) if(tool.GetString() is string t && Supported.Contains(t) && (!chat || t is "web_search" or "fetch_web_page")) allowed.Add(t);
             }
-            if(stage=="test") {if(team?.MemberId!="fluttershy") throw new InvalidDataException();allowed.IntersectWith(["file_read","workspace_list_files","bash"]);}
+            if(stage=="test") {if(team?.MemberId!="fluttershy") throw new InvalidDataException();allowed.IntersectWith(["grep","glob","file_read","workspace_list_files","bash"]);}
             if(team!=null) allowed.ExceptWith(["web_search","fetch_web_page"]);
-            if(mode is "plan" or "readonly") allowed.IntersectWith(["file_read","workspace_list_files"]);
+            if(mode is "plan" or "readonly") allowed.IntersectWith(["grep","glob","file_read","workspace_list_files"]);
             var history=new List<ChatMessage>();
             if(msg.TryGetProperty("history",out var h))
             {
@@ -101,10 +101,10 @@ internal static class Program
                 picture.Validate(uri.AbsoluteUri,model);
             }
             if(team!=null && picture!=null) throw new InvalidDataException("Team pictures are not supported.");
-            using var http=new HttpClient(new BoundedTransport(uri,new SocketsHttpHandler{AllowAutoRedirect=false,UseProxy=false,UseCookies=false,ConnectTimeout=TimeSpan.FromSeconds(15),MaxResponseHeadersLength=32}));
+            var bus=new ToolPipe(Emit,team?.IsWorker==true);
+            using var http=new HttpClient(new BoundedTransport(uri,bus,new SocketsHttpHandler{AllowAutoRedirect=false,UseProxy=false,UseCookies=false,ConnectTimeout=TimeSpan.FromSeconds(15),MaxResponseHeadersLength=32}));
             var routes=LocalServices.Routes(uri,model,key);
             var llm=new ConexyLlmClient(http,NullLogger<ConexyLlmClient>.Instance,Options.Create(new AiUpstreamOptions()),hub,routes);
-            var bus=new ToolPipe(Emit,team?.IsWorker==true);
             var pump=Task.Run(async ()=>{
                 try {
                     while(!cts.IsCancellationRequested)
@@ -118,17 +118,17 @@ internal static class Program
                 } catch { cts.Cancel(); }
             });
             var runner=new ConexyAgentRunner(
-                LocalServices.Workspace(scratch),LocalServices.Closed<IConexyVisionService>(),llm,
+                LocalServices.Workspace(scratch,bus.Snapshots),LocalServices.Closed<IConexyVisionService>(),llm,
                 LocalServices.Closed<IConexyGitHubService>(),LocalServices.Closed<IConexyEditorService>(),
                 LocalServices.Closed<IConexyBashService>(),new ConexyTodoService(hub, NullLogger<ConexyTodoService>.Instance),
                 LocalServices.Closed<IWebSearchService>(),hub,
                 LocalServices.Closed<IDangerousCommandClassifier>(),LocalServices.Closed<ICommandApprovalClassifier>(),
                 LocalServices.Closed<IPendingActionService>(),LocalServices.Budget,LocalServices.History(voice,history,preference,stage,chat,picture,team),
                 NullLogger<ConexyAgentRunner>.Instance,LocalServices.Closed<IDocumentService>(),
-                Options.Create(new AgentOptions{ MaxIterations=12,AuditEnabled=false,MaxSelfCorrectionAttempts=2,ContextWindowTokens=32768,ContextReservedTokens=4096 }),
+                Options.Create(new AgentOptions{ MaxIterations=60,AuditEnabled=!chat && allowed.Contains("file_write"),MaxSelfCorrectionAttempts=2,ContextWindowTokens=32768,ContextReservedTokens=4096 }),
                 LocalServices.Closed<IWebPageFetcher>(),LocalServices.Closed<IChatSearchRepository>(),routes:routes)
             {
-                LocalWorkerGuidance=team?.IsWorker==true ? voice!.Guidance+"\n"+team.Guidance : null,
+                LocalWorkerGuidance=team?.IsWorker==true ? voice!.Guidance+"\n"+team.Guidance+"\n"+LocalServices.ToolGuide : null,
                 LocalWorkerMayWrite=team?.IsWorker==true && stage=="implement",
                 LocalCapability=tool=>allowed.Contains(tool) || (!chat && allowed.Count>0 && tool=="todo_write"),
                 LocalDispatch=(call,ct)=>bus.Call(call,ct)
@@ -188,6 +188,11 @@ internal sealed class BoundedInput(Stream input)
 }
 internal sealed class ToolPipe(Action<object> emit,bool worker=false)
 {
+    internal readonly ConcurrentDictionary<string,string> Snapshots=new(StringComparer.Ordinal);
+    // A worker repeating the same read never earns extra model requests.
+    readonly HashSet<string> progress=new(StringComparer.Ordinal);
+    int allowance=12;
+    internal int Allowance=>Volatile.Read(ref allowance);
     readonly LocalDispatchGuard guard=new(worker);
     readonly SemaphoreSlim serial=new(1,1);
     readonly ConcurrentDictionary<string,TaskCompletionSource<JsonElement>> waits=new();
@@ -208,17 +213,28 @@ internal sealed class ToolPipe(Action<object> emit,bool worker=false)
             waits[id]=promise; emit(new {type="tool",id,name=call.Function.Name,args=doc.RootElement});
             var m=await promise.Task.WaitAsync(ct); bool error=m.GetProperty("error").GetBoolean();
             var result=new ConexyToolResult(call.Id,Program.Field(m,"output",128000,false),error){CommandExecuted=call.Function.Name=="bash" && m.TryGetProperty("executed",out var x) && x.ValueKind==JsonValueKind.True};
+            if(!error && call.Function.Name is ("file_write" or "str_replace_editor") &&
+               m.TryGetProperty("snapshot",out var saved) && saved.ValueKind==JsonValueKind.String &&
+               doc.RootElement.TryGetProperty("path",out var path) && path.ValueKind==JsonValueKind.String)
+                Snapshots[path.GetString()!]=saved.GetString()!;
+            if(!error && !result.Output.StartsWith("Unchanged since",StringComparison.Ordinal)){
+                var identity=call.Function.Name+"\n"+result.Output;
+                if(call.Function.Name is "file_write" or "str_replace_editor")identity+="\n"+call.Function.Arguments;
+                var hash=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(identity)));
+                if(progress.Add(hash)&&progress.Count>1)
+                    Volatile.Write(ref allowance,Math.Min(64,12+4*(progress.Count-1)));
+            }
             guard.After(call,result);return result;
         } finally { waits.TryRemove(id,out _);serial.Release(); }
     }
 }
-internal sealed class BoundedTransport(Uri root,HttpMessageHandler inner):DelegatingHandler(inner)
+internal sealed class BoundedTransport(Uri root,ToolPipe bus,HttpMessageHandler inner):DelegatingHandler(inner)
 {
     int calls;
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage req,CancellationToken ct)
     {
         var want=new Uri(root.ToString().TrimEnd('/')+"/chat/completions");
-        if(req.RequestUri!=want || req.Method!=HttpMethod.Post || Interlocked.Increment(ref calls)>12)throw new InvalidDataException("Local request limit.");
+        if(req.RequestUri!=want || req.Method!=HttpMethod.Post || Interlocked.Increment(ref calls)>bus.Allowance)throw new InvalidDataException("Local request limit.");
         var res=await base.SendAsync(req,ct);
         // Keep real production SSE streaming: apply byte bound without pre-buffering response.
         if(res.Content.Headers.ContentLength>4*1024*1024){res.Dispose();throw new InvalidDataException("Response limit.");}

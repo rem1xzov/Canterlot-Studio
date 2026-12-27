@@ -5,7 +5,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Win32.SafeHandles;
 namespace Canterlot.Studio;
-internal sealed record ToolResult(string Text,bool Error=false,bool Executed=false);
+internal sealed record ToolResult(string Text,bool Error=false,bool Executed=false,string? Snapshot=null);
 internal sealed partial class WorkspaceTools(string root,VisibleText filter,Func<string,string,Task<bool>> review,VerifiedSearch? search=null)
 {
     static readonly UTF8Encoding Utf8=new(false,true);
@@ -58,6 +58,7 @@ internal sealed partial class WorkspaceTools(string root,VisibleText filter,Func
         try{
             ct.ThrowIfCancellationRequested();if(args.ValueKind!=JsonValueKind.Object || args.GetRawText().Length>128000 || args.EnumerateObject().Any(x=>x.Value.ValueKind==JsonValueKind.String&&filter.Sensitive(x.Value.GetString()!)))throw new InvalidDataException();
             switch(name){
+                case "glob": case "grep": return SearchFiles(name,args,ct);
                 case "workspace_list_files":{
                     Fields(args,"path");string dir=Resolve(args.TryGetProperty("path",out var p)?p.GetString()??"":"",true);var list=new List<string>();var queue=new Queue<string>();queue.Enqueue(dir);var scanned=0;
                     while(queue.Count>0 && scanned<5000 && list.Count<100){var current=queue.Dequeue();var within=Path.GetRelativePath(root,current);Resolve(within,true);foreach(var file in Directory.EnumerateFileSystemEntries(current)){ct.ThrowIfCancellationRequested();if(++scanned>5000||list.Count>=100)break;var rel=Path.GetRelativePath(root,file);try{var entry=Resolve(rel);if(Directory.Exists(entry)){if(Path.GetFileName(entry) is not ("node_modules" or "obj" or "bin" or "build" or "dist"))queue.Enqueue(entry);}else list.Add(rel.Replace('\\','/'));}catch(IOException){}catch(InvalidDataException){}catch(UnauthorizedAccessException){}}}
@@ -72,26 +73,40 @@ internal sealed partial class WorkspaceTools(string root,VisibleText filter,Func
                     var rel=Prop(args,"path");var path=Resolve(rel);string? before=File.Exists(path)?Read(path):null;
                     if(before!=null && !observed.ContainsKey(path))return new("Сначала прочитайте существующий файл инструментом file_read, затем предложите изменение.",true);
                     if(observed.TryGetValue(path,out var known) && known!=before)return new("Файл изменился. Прочитайте его ещё раз.",true);
-                    var old=before??"";if(filter.Sensitive(old))throw new InvalidDataException();string next;
-                    if(write){next=Prop(args,"content");if(Bool(args,"append"))next=old+next;else if(old.Length>0 && next.Length*2<old.Length&&!Bool(args,"overwrite"))return new("Для сокращённой перезаписи нужен overwrite.",true);}
-                    else {string from=Prop(args,"old_str");if(Prop(args,"command")!="str_replace"||from.Length==0||old.IndexOf(from,StringComparison.Ordinal)<0||old.IndexOf(from,StringComparison.Ordinal)!=old.LastIndexOf(from,StringComparison.Ordinal))return new("Ожидалось ровно одно совпадение.",true);next=old.Replace(from,Prop(args,"new_str"),StringComparison.Ordinal);}
+                    var old=before??"";
+                    var crlf=old.Contains("\r\n")&&!old.Replace("\r\n","").Contains('\n');
+                    string Eol(string value)=>crlf?value.ReplaceLineEndings("\r\n"):old.Contains('\n')&&!old.Contains('\r')?value.Replace("\r\n","\n"):value;
+                    if(filter.Sensitive(old))throw new InvalidDataException();string next;
+                    if(write){next=Eol(Prop(args,"content"));if(Bool(args,"append"))next=old+next;else if(old.Length>0 && next.Length*2<old.Length&&!Bool(args,"overwrite"))return new("Для сокращённой перезаписи нужен overwrite.",true);}
+                    else {string from=Eol(Prop(args,"old_str"));if(Prop(args,"command")!="str_replace"||from.Length==0||old.IndexOf(from,StringComparison.Ordinal)<0||old.IndexOf(from,StringComparison.Ordinal)!=old.LastIndexOf(from,StringComparison.Ordinal))return new("Ожидалось ровно одно совпадение.",true);next=old.Replace(from,Eol(Prop(args,"new_str")),StringComparison.Ordinal);}
                     if(Utf8.GetByteCount(next)>64000 ||next.Contains('\0') ||filter.Sensitive(next))throw new InvalidDataException();
                     if(old==next && before!=null)return new("Без изменений.");
-                    var summary=Diff(old,next); // includes every changed line; JSON disambiguates newlines, control characters and trailing spaces.
+                    var summary=Diff(old,next);
+                    if(!Directory.Exists(Path.GetDirectoryName(path)))summary="Будут созданы недостающие папки для "+rel+"\n"+summary; // includes every changed line; JSON disambiguates newlines, control characters and trailing spaces.
                     if(!await review("Изменить "+rel,SafeDisplay(summary)+"\n\nПолное новое содержимое (JSON):\n"+JsonSerializer.Serialize(next)).WaitAsync(ct))return new("Пользователь отклонил изменение. Файл не изменён.",true);
                     ct.ThrowIfCancellationRequested();if(Resolve(rel)!=path ||(File.Exists(path)?Read(path):null)!=before)return new("Файл изменился после предпросмотра; запись отменена.",true);
-                    var parent=Path.GetDirectoryName(path)!;if(!Directory.Exists(parent))return new("Родительская папка не существует.",true);
+                    var parent=Path.GetDirectoryName(path)!;if(!Directory.Exists(parent)){
+                        var cursor=root;
+                        foreach(var part in Path.GetRelativePath(root,parent).Split(Path.DirectorySeparatorChar)){
+                            ct.ThrowIfCancellationRequested();
+                            cursor=Path.Combine(cursor,part);
+                            var relative=Path.GetRelativePath(root,cursor);
+                            Resolve(relative);
+                            Directory.CreateDirectory(cursor);
+                            Resolve(relative);
+                        }
+                    }
                     var temp=Path.Combine(parent,".canterlot-"+Guid.NewGuid().ToString("N")+".tmp");
                     try{using(var h=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){h.Write(Utf8.GetBytes(next));h.Flush(true);}
                         ct.ThrowIfCancellationRequested();if(Resolve(rel)!=path ||(File.Exists(path)?Read(path):null)!=before)return new("Файл изменился до применения; запись отменена.",true);
                         File.Move(temp,path,overwrite:before!=null);observed[path]=next;nextPage.Remove(path);
                     }finally{if(File.Exists(temp))File.Delete(temp);}
-                    return new("Сохранено: "+rel);
+                    return new("Сохранено: "+rel,Snapshot:next);
                 }
                 case "bash":{
                     Fields(args,"command","description","run_in_background");if(Bool(args,"run_in_background"))throw new InvalidDataException();
                     var cmd=Prop(args,"command");if(cmd.Length is 0 or >8000||cmd.Any(char.IsControl))throw new InvalidDataException();
-                    if(!await review("Запустить локальную команду?",root+"\n\n"+cmd+"\n\nКоманда работает с правами вашего пользователя. Это не песочница. Отдельно запущенные процессы могут пережить Stop.").WaitAsync(ct))return new("Пользователь отказался. Команда не запускалась.",true);
+                    if(!await review("Запустить локальную команду?",root+"\n\n"+cmd+"\n\nКоманда работает с правами вашего пользователя. Это не песочница. Отдельно запущенные процессы могут пережить Stop.").WaitAsync(ct))return new("Пользователь отказался. Команда не запускалась. Не повторяйте её или варианты. Если проверка недоступна, укажите это в отчёте.",true);
                     // Even a command that fails or times out may have changed the workspace.
                     observed.Clear();nextPage.Clear();
                     return await Shell(root,cmd,ct);
@@ -103,6 +118,8 @@ internal sealed partial class WorkspaceTools(string root,VisibleText filter,Func
                 default:throw new InvalidDataException();
             }
         } catch(OperationCanceledException) when(ct.IsCancellationRequested){throw;}
+        catch(FileNotFoundException){return new("Файл не найден. Проверьте путь через glob. Для нового файла используйте write.",true);}
+        catch(DirectoryNotFoundException){return new("Папка не найдена. Проверьте путь через glob. При записи write создаст недостающие папки.",true);}
         catch(Exception ex) when(ex is IOException or InvalidOperationException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.ComponentModel.Win32Exception or InvalidDataException or OperationCanceledException){return new("Операция не завершена. Проверьте путь, формат или разрешение.",true);}
     }
     static string Diff(string a,string b){var left=a.Split('\n');var right=b.Split('\n');int i=0,end=0;while(i<Math.Min(left.Length,right.Length)&&left[i]==right[i])i++;while(end<Math.Min(left.Length,right.Length)-i&&left[^(end+1)]==right[^(end+1)])end++;return $"@@ строка {i+1} @@\n"+string.Join('\n',left.Skip(i).Take(left.Length-i-end).Select(x=>"- "+x).Concat(right.Skip(i).Take(right.Length-i-end).Select(x=>"+ "+x)));}

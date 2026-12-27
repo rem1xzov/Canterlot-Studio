@@ -31,7 +31,7 @@ public sealed class StudioHost
         var redact=new VisibleText(apiKey);
         if(redact.Sensitive(prompt) || redact.Sensitive(model)||redact.Sensitive(endpoint)) throw new InvalidOperationException("В запросе обнаружены учётные данные. Уберите их перед отправкой.");
         var permitted=new List<string>();
-        if(stage!="chat") permitted.AddRange(["file_read","workspace_list_files"]);
+        if(stage!="chat") permitted.AddRange(["file_read","workspace_list_files","grep","glob"]);
         if(stage is "single" or "implement") permitted.AddRange(["file_write","str_replace_editor","bash"]);
         if(stage=="test") {if(team?.MemberId!="fluttershy") throw new ArgumentException("Для этого этапа нужен QA-профиль команды."); permitted.Add("bash");}
         if(allowWeb && (search!=null || legacyEncyclopedia) && stage is ("single" or "implement" or "chat")) permitted.AddRange(["web_search","fetch_web_page"]);
@@ -54,6 +54,7 @@ public sealed class StudioHost
             JsonElement hello=await reader.Next(deadline.Token);if(Type(hello)!="hello" || hello.GetProperty("protocol").GetInt32()!=1 || hello.GetProperty("engine").GetString()!="ConexyAgentRunner" || hello.GetProperty("upstream").GetString()!=CoreRevision) throw new InvalidDataException("Несовместимая версия ядра.");
             async Task Send(object m){ var packet=JsonSerializer.Serialize(m); if(Encoding.UTF8.GetByteCount(packet)>1000000) throw new InvalidDataException("Запрос слишком велик."); await proc.StandardInput.WriteLineAsync(packet.AsMemory(),deadline.Token);await proc.StandardInput.FlushAsync(deadline.Token); }
             await Send(new {type="start",protocol=1,workspace,endpoint=uri.AbsoluteUri.TrimEnd('/'),model,key=apiKey,prompt,picture=picture==null?null:new{id=picture.Id,jpeg=picture.Jpeg},history=buffer,personaId=voice.Id,team=team?.Wire(),stage=stage is "readonly"?"plan":stage is "chat"?"single":stage,mode=stage switch {"chat"=>"chat","plan" or "review" or "readonly"=>"readonly",_=>"code"},tools=permitted});
+            var recent=new Dictionary<string,int>();
             var calls=new HashSet<string>();var stream=new VisibleStream(redact,s=>onEvent("delta",s));
             while(true){
                 deadline.Token.ThrowIfCancellationRequested();var f=await reader.Next(deadline.Token);
@@ -62,15 +63,24 @@ public sealed class StudioHost
                     case "delta":stream.Append(f.GetProperty("text").GetString()??"");break;
                     case "tool":{
                         string id=f.GetProperty("id").GetString()??"", name=f.GetProperty("name").GetString()??"";
-                        if(!Guid.TryParseExact(id,"N",out _) || calls.Count>=40 || !calls.Add(id)) throw new InvalidDataException("Некорректный вызов инструмента.");
+                        if(!Guid.TryParseExact(id,"N",out _) || calls.Count>=180 || !calls.Add(id)) throw new InvalidDataException("Некорректный вызов инструмента.");
                         var args=f.GetProperty("args"); var result=new ToolResult("Инструмент не разрешён для этого этапа.",true);
                         if(permitted.Contains(name)){
                             onEvent("tool",name);
                             result=await tools.RunAsync(name,args,deadline.Token);
                             team?.NoteToolResult(name,result.Text,result.Error,result.Executed);
+                            if(result.Snapshot!=null||result.Executed&&!result.Error)recent.Clear();
+                            else if(result.Error||name is "grep" or "glob" or "workspace_list_files" or "file_read"){
+                                var signature=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                                    Encoding.UTF8.GetBytes(name+"\n"+args.GetRawText()+"\n"+result.Text)));
+                                var times=recent[signature]=recent.GetValueOrDefault(signature)+1;
+                                if(times>=3)result=new("Repeated unchanged result. Do not retry this call. Use another approach or report the blocker.",true);
+                                else if(times==2&&!result.Error&&name is ("grep" or "glob" or "workspace_list_files"))
+                                    result=new("Unchanged since the identical search above. Reuse its results or narrow the pattern.");
+                            }
                             onEvent("result",name+" · "+(result.Error?"не выполнено":"готово"));
                         }
-                        await Send(new {type="tool_result",id,output=redact.Clean(result.Text),error=result.Error,executed=result.Executed});break;
+                        await Send(new {type="tool_result",id,output=redact.Clean(result.Text),error=result.Error,executed=result.Executed,snapshot=result.Snapshot==null?null:redact.Clean(result.Snapshot)});break;
                     }
                     case "done":
                         if(f.GetProperty("status").GetString()!="completed") throw new OperationCanceledException(deadline.Token);
