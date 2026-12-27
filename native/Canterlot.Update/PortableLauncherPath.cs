@@ -21,12 +21,29 @@ internal sealed class PortableLauncherPath(string root,Guid cacheId,string curre
         var root=Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
         var cache=Path.TrimEndingDirectorySeparator(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Canterlot Studio","Portable"));
         if(!OperatingSystem.IsWindows() ||
-            !string.Equals(Path.GetDirectoryName(root),cache,StringComparison.OrdinalIgnoreCase) ||
-            !string.Equals(Environment.ProcessPath,Path.Combine(root,PackageTree.App),StringComparison.OrdinalIgnoreCase) ||
+            !SameLocalPath(Path.GetDirectoryName(root),cache) ||
+            !SameLocalPath(Environment.ProcessPath,Path.Combine(root,PackageTree.App)) ||
             !Guid.TryParseExact(Path.GetFileName(root),"N",out var id))
             throw new InvalidOperationException("Это окно открыто не из переносного выпуска Canterlot Studio. Откройте скачанный EXE с GitHub.");
         PackageTree.NoLinks(root);
         return new(root,id,version);
+    }
+    // NTFS TEMP/user profile paths occasionally have inherited 8.3 spellings.
+    // Normalize only regular existing paths, not links, device or network aliases.
+    static string ExpandShortPath(string path)
+    {
+        var buffer=new StringBuilder(32768);
+        uint n=GetLongPathName(path,buffer,(uint)buffer.Capacity);
+        if(n==0||n>=buffer.Capacity)throw new IOException("Не удалось определить точное имя файла.");
+        return buffer.ToString();
+    }
+    static bool SameLocalPath(string? a,string b)
+    {
+        if(a==null)return false;
+        try{
+            PackageTree.NoLinks(a);PackageTree.NoLinks(b);
+            return string.Equals(ExpandShortPath(a),ExpandShortPath(b),StringComparison.OrdinalIgnoreCase);
+        }catch(Exception e)when(e is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException){return false;}
     }
     internal Origin? ReadOrigin()
     {
@@ -82,6 +99,8 @@ internal sealed class PortableLauncherPath(string root,Guid cacheId,string curre
         if(new DriveInfo(Path.GetPathRoot(path)!).DriveType is not (DriveType.Fixed or DriveType.Removable or DriveType.Ram))
             throw new InvalidDataException("Автообновление поддерживает только обычный локальный EXE.");
         PackageTree.NoLinks(path);
+        path=ExpandShortPath(path);
+        PackageTree.NoLinks(path);
         var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read);
         try{
             var final=new StringBuilder(32768);
@@ -95,5 +114,6 @@ internal sealed class PortableLauncherPath(string root,Guid cacheId,string curre
     }
     [StructLayout(LayoutKind.Sequential)]struct FileInfoNative{public uint Attributes,CtimeLow,CtimeHigh,AtimeLow,AtimeHigh,MtimeLow,MtimeHigh,Volume,SizeHigh,SizeLow,Nlinks,IndexHigh,IndexLow;}
     [DllImport("kernel32.dll",SetLastError=true)]static extern bool GetFileInformationByHandle(SafeFileHandle h,out FileInfoNative info);
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]static extern uint GetLongPathName(string path,StringBuilder output,uint size);
     [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]static extern uint GetFinalPathNameByHandle(SafeFileHandle h,StringBuilder name,uint size,uint flags);
 }
