@@ -1,4 +1,4 @@
-; The installer contains the tested IDE, its shortcut launcher and notices, not Microsoft's runtime archives.
+﻿; The installer contains the tested IDE, its shortcut launcher and notices, not Microsoft's runtime archives.
 ; Compile with Inno Setup >= 6.7.1. Pins correspond to official release metadata (see lock and verification script).
 #ifndef ProductVersion
   #error ProductVersion must be supplied

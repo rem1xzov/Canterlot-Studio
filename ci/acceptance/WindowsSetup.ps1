@@ -22,5 +22,8 @@ $shortcut=Join-Path ([Environment]::GetFolderPath('Programs')) 'Canterlot Studio
 if(!(Test-Path $shortcut)){throw 'Missing Start Menu shortcut.'}
 $sh=(New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
 if($sh.TargetPath -ne (Join-Path $root 'Launch.exe')){throw 'Wrong Start Menu target.'}
-& powershell -NoProfile -STA -File "$PSScriptRoot/WindowsUI.ps1" -Package $live -ProviderDll $ProviderDll -InstalledShortcut $shortcut -ExpectedRuntime $private
+$uiTest=(Resolve-Path -LiteralPath (Join-Path $PSScriptRoot 'WindowsUI.ps1')).ProviderPath
+$provider=(Resolve-Path -LiteralPath $ProviderDll).ProviderPath
+$windowsPowerShell=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+& $windowsPowerShell -NoProfile -STA -File $uiTest -Package $live -ProviderDll $provider -InstalledShortcut $shortcut -ExpectedRuntime $private
 Write-Output 'PASS Windows: Setup download consent, SHA-pinned app-private install, exact app files, installed shortcut, private CLR/WPF, core read and response.'
