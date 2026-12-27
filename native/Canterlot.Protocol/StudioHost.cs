@@ -87,6 +87,11 @@ public sealed class StudioHost
     static void InheritHostRuntime(ProcessStartInfo ps)
     {
         if(!OperatingSystem.IsWindows()) return;
+        var bundled=Path.Combine(AppContext.BaseDirectory,"runtime");
+        if(File.Exists(Path.Combine(bundled,"dotnet.exe")) && string.Equals(Environment.GetEnvironmentVariable("DOTNET_ROOT_X64"),bundled,StringComparison.OrdinalIgnoreCase)){
+            ps.Environment["DOTNET_ROOT_X64"]=bundled;
+            return;
+        }
         var root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","Canterlot Studio Desktop");
         var app=Path.Combine(root,"app"); var runtime=Path.Combine(root,"runtime");
         if(string.Equals(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory),app,StringComparison.OrdinalIgnoreCase)

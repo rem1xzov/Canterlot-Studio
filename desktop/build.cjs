@@ -1,0 +1,5 @@
+const fs=require('fs')
+const js=require('esbuild').buildSync({write:false,entryPoints:['web/main.tsx'],bundle:true,jsx:'automatic',minify:true,define:{'process.env.NODE_ENV':'"production"'},outfile:'assets/ui.js',nodePaths:require('module').globalPaths})
+fs.writeFileSync('assets/ui.js',js.outputFiles[0].contents)
+const css=fs.readFileSync('web/styles/index.css','utf8')+'\n'+fs.readFileSync('web/studio.css','utf8')
+require('postcss')([require('tailwindcss')({content:['./web/**/*.tsx']})]).process(css,{from:undefined}).then(r=>fs.writeFileSync('assets/ui.css',r.css))

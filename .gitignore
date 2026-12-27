@@ -9,3 +9,7 @@ dist/
 core/.upstream/
 core/publish/
 **/TestResults/
+
+desktop/node_modules/
+desktop/assets/ui.js
+desktop/assets/ui.css

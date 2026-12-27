@@ -7,3 +7,4 @@
 
 # Preserve publisher notice bytes; verified by SHA-256.
 notices/** -text -whitespace
+desktop/assets/licenses/** -text -whitespace
