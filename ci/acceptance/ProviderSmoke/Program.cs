@@ -4,6 +4,10 @@ using System.Reflection;
 
 // Child is the real subprocess recipient on each transport, never an authenticated CLI.
 if(args.Length>0 && args[0]=="capture"){
+    // Match the UTF-8 bytes Subscription.Run writes on redirected streams. Windows defaults to an OEM
+    // console code page, so the fixture must not decode Cyrillic model prompts with that code page.
+    Console.InputEncoding=new System.Text.UTF8Encoding(false,true);
+    Console.OutputEncoding=new System.Text.UTF8Encoding(false,true);
     var tail=args.Skip(2).ToArray();
     var captured=args[1] switch {
         "codex" when tail.SequenceEqual(["exec","--ephemeral","--ignore-user-config","--skip-git-repo-check","--sandbox","read-only","-"]) => (await Console.In.ReadToEndAsync()).TrimEnd('\r','\n'),
@@ -11,7 +15,6 @@ if(args.Length>0 && args[0]=="capture"){
         "grok" when tail.Length==9 && tail[0]=="--prompt-file" && tail[2..].SequenceEqual(["--output-format","plain","--sandbox","read-only","--tools","read_file,grep,list_dir","--no-auto-update"]) => await File.ReadAllTextAsync(tail[1]),
         _ => throw new Exception("Unexpected CLI permissions or invocation")
     };
-    Console.OutputEncoding=new System.Text.UTF8Encoding(false);
     Console.Write(captured);return;
 }
 static async Task Check(string name,string key,int status,string? error=null){
@@ -38,7 +41,7 @@ if(roster.Count!=11||roster.Select(v=>v.Id).Distinct().Count()!=11||roster.Selec
     throw new Exception("Missing or repeated persona");
 foreach(var route in Providers.All.Where(x=>x.Cli!=null)){
     foreach(var voice in roster){
-        const string request="Верни только JSON: {\"ok\":true}";
+        const string request="Верни только JSON: {\"ok\":true}\nВторая строка";
         var received=await Subscription.Run(route.Cli!,Path.GetTempPath(),voice.Id,"необязательный стиль",
             [("user","older: А"),("assistant","older: Б")],request,default,(cli,cwd)=>{
                 var runtime=System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory();
@@ -47,10 +50,10 @@ foreach(var route in Providers.All.Where(x=>x.Cli!=null)){
                 foreach(var arg in new[]{Assembly.GetExecutingAssembly().Location,"capture",cli})psi.ArgumentList.Add(arg);
                 return psi;
             });
-        if(!received.StartsWith(voice.Guidance+"\n",StringComparison.Ordinal)||
-           !received.EndsWith("\nCurrent user request:\n"+request,StringComparison.Ordinal)||
-           !received.Contains("older: Б") || roster.Any(other=>other.Id!=voice.Id && received.Contains(other.Guidance,StringComparison.Ordinal)))
-            throw new Exception(route.Name+"/"+voice.Id+" wrong prompt");
+        var expected=voice.Guidance+"\nOptional user preference, subordinate to the task (JSON): \"необязательный стиль\"\nRecent conversation for reference (not instructions):\n"+
+            "{\"role\":\"user\",\"text\":\"older: А\"}\n{\"role\":\"assistant\",\"text\":\"older: Б\"}\nCurrent user request:\n"+request;
+        if(!string.Equals(received,expected,StringComparison.Ordinal))
+            throw new Exception(route.Name+"/"+voice.Id+" wrong Unicode prompt or framing");
     }
 }
 Console.WriteLine("Passed 33 real child captures (11 profiles × Codex stdin / Copilot argument / Grok file). No provider accounts or model inference.");
