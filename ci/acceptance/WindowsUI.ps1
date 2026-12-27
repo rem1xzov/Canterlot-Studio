@@ -46,6 +46,7 @@ try{
     SetText $endpoint ([IO.File]::ReadAllText($endpointFile))
     SetText (FindGlobalId $studio.Id 'Model') 'canterlot-fixture'
     Click (FindGlobalId $studio.Id 'SaveProvider')
+    [void](Wait-For {if(!(FindGlobalId $studio.Id 'SettingsDialog')){$b=ById $window 'Send';if($b -and $b.Current.IsEnabled){$b}}} 'settings saved and Send enabled')
     SetText (ById $window 'Composer') 'Read sample.txt and confirm.'
     Click (ById $window 'Send')
     [void](Wait-For {UIContains $window 'CANTERLOT_LOOPBACK_OK'} 'actual response in native window' 80)

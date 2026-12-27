@@ -46,7 +46,7 @@ if(servingUi){
     await File.WriteAllTextAsync(storage,address);
     await app.WaitForShutdownAsync(); return;
 }
-if(!File.Exists(storage))throw new FileNotFoundException("Missing published core.");
+if(!File.Exists(storage))throw new FileNotFoundException("Missing published core. Supply its absolute path.",storage);
 string cwd=Directory.CreateTempSubdirectory("canterlot-core-smoke-").FullName;
 try{
     File.WriteAllText(Path.Combine(cwd,"sample.txt"),Original);

@@ -37,7 +37,13 @@ jobs:
           dotnet ../ConexyAI-pinned/ConexyAI.Tests/bin/Release/net9.0/ConexyAI.Tests.dll harness
       - name: Exercise packaged core via synthetic loopback provider
         shell: pwsh
-        run: dotnet run --project ci/acceptance/CoreSmoke -c Release -- wire artifacts/private/package/core-host/Harmony.ConexyHost.exe
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $hostExe = (Resolve-Path -LiteralPath artifacts/private/package/core-host/Harmony.ConexyHost.exe).Path
+          dotnet build ci/acceptance/CoreSmoke/CoreSmoke.csproj -c Release
+          $smoke = (Resolve-Path -LiteralPath ci/acceptance/CoreSmoke/bin/Release/net9.0/CoreSmoke.dll).Path
+          dotnet $smoke wire $hostExe
       - name: Launch native WPF product and observe a real file read in chat
         shell: powershell
         run: |
