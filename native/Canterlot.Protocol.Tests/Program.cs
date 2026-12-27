@@ -1,0 +1,59 @@
+using System.Diagnostics;
+using System.Reflection;
+using System.Text;
+using System.Text.Json;
+using Canterlot.Studio;
+static string Json(object o)=>JsonSerializer.Serialize(o);
+static void Emit(object packet)=>Console.WriteLine(Json(packet));
+static JsonElement J(object value)=>JsonSerializer.SerializeToElement(value);
+if(args.Length>0 && args[0]=="child"){
+    Emit(new{type="hello",protocol=1,engine="ConexyAgentRunner",upstream=StudioHost.CoreRevision});
+    var start=JsonDocument.Parse(Console.ReadLine()!).RootElement;
+    if(start.GetProperty("model").GetString()!="mock"||start.GetProperty("personaIndex").GetInt32()!=0||start.GetProperty("key").GetString()!="sentinel-secret-value"||start.GetProperty("history").GetArrayLength()!=2||Environment.GetEnvironmentVariable("CANTERLOT_FORBIDDEN_TEST")!=null)return 9;
+    if(args[1]=="stop"){await Task.Delay(Timeout.Infinite);return 1;}
+    Emit(new{type="status",text="Работаю"});Emit(new{type="delta",text="<th"});Emit(new{type="delta",text="ink>private</think>hello\n"});
+    const string id="8f27682ffb1b42b398578202b88a37ea";
+    Emit(new{type="tool",id,name="file_write",args=new{path="demo.txt",content="changed"}});
+    var r=JsonDocument.Parse(Console.ReadLine()!).RootElement;
+    if(r.GetProperty("id").GetString()!=id||r.GetProperty("error").GetBoolean()!=(args[1]!="approve"))return 11;
+    Emit(new{type="done",status="completed",text="<think>hidden</think>Hello sentinel-secret-value"});return 0;
+}
+var root=Directory.CreateTempSubdirectory("canterlot-cs-tests-").FullName;int count=0;
+void Check(bool ok,string name){if(!ok)throw new Exception(name);Console.WriteLine("PASS "+name);count++;}
+var data=new VisibleText("sentinel-secret-value");string stream="";var vs=new VisibleStream(data,s=>stream+=s);vs.Append("public\n<th");vs.Append("ink>private\nline</think>safe\n");vs.Append("sentinel-se");vs.Append("cret-value\n");vs.Append("-----BEGIN TEST PRIVATE KEY-----\nsecret-line\n-----END TEST PRIVATE KEY-----\n");vs.Finish();
+Check(stream=="public\nsafe\n[redacted]\n","public text filter removes split tags, secret and multiline private material");
+bool permit=false;var reviews=0;string detail="";
+var tools=new WorkspaceTools(root,data,(t,b)=>{reviews++;detail=b;return Task.FromResult(permit);});
+try{
+  Task<ToolResult> Run(string name,object a)=>tools.RunAsync(name,J(a),CancellationToken.None);
+  var path=Path.Combine(root,"demo.txt");
+  await File.WriteAllTextAsync(path,"old");Check(!(await Run("file_read",new{path="demo.txt"})).Error,"scoped read");
+  var r=await Run("str_replace_editor",new{path="demo.txt",command="str_replace",old_str="old",new_str="new"});
+  Check(r.Error&&File.ReadAllText(path)=="old"&&reviews==1&&detail.Contains("- old")&&detail.Contains("+ new"),"rejected diff makes no change");
+  permit=true;r=await Run("str_replace_editor",new{path="demo.txt",command="str_replace",old_str="old",new_str="new"});Check(!r.Error&&File.ReadAllText(path)=="new","accepted exact patch");
+  await File.WriteAllTextAsync(path,"external edit");
+  r=await Run("file_write",new{path="demo.txt",content="overwrite",overwrite=true});Check(r.Error&&File.ReadAllText(path)=="external edit","stale base refused before review");
+  await Run("file_read",new{path="demo.txt"});
+  var conflict=new WorkspaceTools(root,data,(_,_)=>{File.WriteAllText(path,"during review");return Task.FromResult(true);});r=await conflict.RunAsync("file_write",J(new{path="demo.txt",content="proposed",overwrite=true}),default);Check(r.Error&&File.ReadAllText(path)=="during review","post-review stale write refused");
+  foreach(var name in new[]{"../outside",".git/config","keys.pem","auth.json","AUX.txt","x:b"}){var previous=reviews;r=await Run("file_write",new{path=name,content="x"});Check(r.Error&&reviews==previous,"restricted path: "+name);}
+  await File.WriteAllTextAsync(Path.Combine(root,"a.txt"),"alpha\nbeta\ngamma");
+  r=await Run("file_read",new{path="a.txt",offset=1,limit=1});Check(!r.Error&&r.Text.Contains("2: beta")&&!r.Text.Contains("gamma"),"bounded page");
+  r=await Run("workspace_list_files",new{});Check(!r.Error&&r.Text.Contains("a.txt")&&r.Text.Contains("demo.txt"),"workspace list");
+  if(!OperatingSystem.IsWindows()){File.CreateSymbolicLink(Path.Combine(root,"link"),path);r=await Run("file_read",new{path="link"});Check(r.Error,"symlink refused");}
+  r=await Run("file_write",new{path="new.txt",content="sentinel-secret-value"});Check(r.Error&&!File.Exists(Path.Combine(root,"new.txt")),"key not written");
+  permit=false;r=await Run("bash",new{command="echo safe"});Check(r.Error&&!r.Executed,"unapproved command not started");
+  permit=true;r=await Run("bash",new{command="echo safe"});Check(!r.Error&&r.Executed&&r.Text.Contains("safe"),"approved local shell, bounded streams");
+  // Exercise the real transport/protocol with a deterministic child, independently of optional network/upstream.
+  Environment.SetEnvironmentVariable("CANTERLOT_FORBIDDEN_TEST","do not forward");
+  // Framework-dependent test apphost needs its private dotnet location; use absolute dotnet + dll instead.
+  var hostPath=Environment.GetEnvironmentVariable("DOTNET_HOST_PATH");if(string.IsNullOrEmpty(hostPath)){var u=System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory();hostPath=Path.GetFullPath(Path.Combine(u,"..","..","..",OperatingSystem.IsWindows()?"dotnet.exe":"dotnet"));}
+  StudioHost Child(string what)=>new(()=>{var p=new ProcessStartInfo(hostPath);p.ArgumentList.Add(Assembly.GetExecutingAssembly().Location);p.ArgumentList.Add("child");p.ArgumentList.Add(what);return p;});
+  var h=new[]{("user","first"),("assistant","last")};
+  foreach(var (scenario,stage) in new[]{("approve","single"),("reject","single"),("policy","plan"),("policy","review"),("policy","chat")}){
+      File.WriteAllText(path,"old");int seen=0;string visible="";
+      var result=await Child(scenario).RunAsync(root,"http://127.0.0.1:1234/v1","mock","sentinel-secret-value","0","test",h,(t,b)=>{seen++;return Task.FromResult(scenario!="reject");},(k,v)=>{if(k=="delta")visible+=v;},default,stage);
+      Check(result=="Hello [redacted]"&&visible=="hello\n"&&seen==(scenario=="policy"?0:1)&&File.ReadAllText(path)==(scenario=="approve"?"changed":"old"),"end-to-end transport: "+scenario+"/"+stage);
+  }
+  using(var c=new CancellationTokenSource(350)){try{await Child("stop").RunAsync(root,"http://localhost/v1","mock","sentinel-secret-value","0","test",h,(_,_)=>Task.FromResult(false),(_,_)=>{},c.Token);throw new Exception("Stop did not cancel");}catch(OperationCanceledException){Check(c.IsCancellationRequested,"Stop breaks blocked host");}}
+  Console.WriteLine($"{count} checks passed.");return 0;
+}finally{Directory.Delete(root,true);}

@@ -1,15 +1,18 @@
-# Reproduce the local host
+# Pinned local Coder engine
 
-From the repository root, clone exactly the pinned owner-provided revision with
-`python core/fetch.py --checkout ../ConexyAI-pinned --prepare` (or use
-`python core/prepare.py PATH_TO_EXISTING_PINNED_CHECKOUT`) and run
-`python core/build.py --restore` with .NET 9 SDK. No credential file or
-upstream git history is published. Only Canterlot's own SDK project and
-adapters are checked in. The generated engine and binaries stay ignored.
-Preparation requires a fresh .upstream directory; do not erase an unrelated
-workspace. Rebuilds can use the existing verified projection without fetching.
+All adapters and build tools in this tree are C#. No Canterlot server, model subscription, interpreter or web entry point is involved. Build from the repository root with Git, PowerShell 7.4+ and a .NET 9 SDK. Use a separate source directory, not the user's coding workspace.
 
-A framework-dependent output contains managed DLLs only; it needs the .NET
-and ASP.NET Core 9 shared frameworks. The real application launches stdio;
-starting the DLL alone and seeing a hello frame is only a smoke test, not
-evidence of an agent task succeeding.
+```powershell
+./build.ps1 -Fetch
+# Or with an existing checkout, without changing its tracked files:
+./build.ps1 -Upstream C:\src\ConexyAI-pinned -Output C:\temp\canterlot-new
+```
+
+Source revision: `ad30a756dcbf4645275d90815432a26a42fbe92b`. The projection reads Git blobs, not working files. Its allowlist is C# and project files in ConexyAI and ConexyAI.Shared, excluding the web entry point. Configuration, credentials, history and unrelated source are never projected. Reuses all 502 required files; 499 exact, 3 with local-host-only additions (the same boundary used by the earlier host). `verify` rereads Git objects and compares full bytes, including adapted sources; do not distribute the ignored projection or raw build trees. Tests build from a clean checkout. For diagnostics:
+
+```console
+dotnet run --project core/Projection -- prepare ../ConexyAI-pinned core/.upstream
+dotnet run --project core/Projection -- verify ../ConexyAI-pinned core/.upstream
+```
+
+`core-host/Harmony.ConexyHost.exe` is the included self-contained .NET process. Its stdio handshake alone doesn't prove a functioning agent; see [native acceptance](../ci/acceptance/README.md).

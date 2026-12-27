@@ -1,3 +1,6 @@
-# Windows
+# Windows x64 build
+Use Git, PowerShell 7.4+ and .NET 9 SDK (CI is pinned to 9.0.321). In a checkout, run `pwsh ./build.ps1 -Fetch`. If you already have the exact ConexyAI source revision, pass `-Upstream PATH` without `-Fetch`. Use a new `-Output` path to retain previous builds. See [core](core/README.md) and [acceptance](ci/acceptance/README.md).
 
-См. [сборку Canterlot Studio из исходников](README.md#сборка-из-исходников-windows-x64). Для **приватного QA-комплекта** используйте инструкцию, приложенную именно к полученному ZIP; не подменяйте его старым Harmony alpha 15. Публичный установщик здесь не публикуется. При запуске из исходников используется внешний .NET 9 SDK/runtime (ASP.NET Core shared framework); модель подключается отдельно.
+The self-contained Windows distribution uses this layout: root `Canterlot.Studio.exe`, `Canterlot.UpdateHelper.exe`, `canterlot.install.json` listing the version and inventory, and `core-host/Harmony.ConexyHost.exe`. No global .NET installation is needed for an end user. Extract the archive into a new dedicated directory owned by the user; do not extract directly into Downloads, Program Files or a project folder. Use a separate folder for projects, settings and personal art.
+
+Canonical release contract: stable tag `vX.Y.Z`, exactly named `Canterlot-Studio-X.Y.Z-win-x64.zip` asset with GitHub SHA-256 digest; no application update on draft, prerelease, missing digest or incompatible format. A local candidate is not a GitHub Release. Publication is intentionally not automated; product owners must first review third-party rights/notices and native install/update/relaunch test results.

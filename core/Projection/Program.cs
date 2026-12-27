@@ -1,0 +1,90 @@
+using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+
+// Project *Git objects*, not a mutable working tree. Direct child process, never a shell.
+internal static class Program
+{
+    const string Pin = "ad30a756dcbf4645275d90815432a26a42fbe92b";
+    const string Repo = "https://github.com/rem1xzov/ConexyAI.git";
+    static readonly UTF8Encoding Utf8 = new(false, true);
+    static readonly Dictionary<string,(string Before, string After)> Edits = new(StringComparer.Ordinal)
+    {
+        ["ConexyAI/ConexyAI.csproj"] = ("<TargetFramework>", "<OutputType>Library</OutputType>\n        <IsPublishable>false</IsPublishable>\n        <TargetFramework>"),
+        ["ConexyAI/Service/ConexyAgentRunner.cs"] = ("    internal bool IsToolAllowed(string tool) =>",
+            "    // The local host is a further restriction, never a grant outside the upstream profile.\n    public Func<string, bool>? LocalCapability { get; init; }\n    public Func<LlmToolCall, CancellationToken, Task<ConexyToolResult>>? LocalDispatch { get; init; }\n    internal bool IsToolAllowed(string tool) =>\n        LocalCapability != null && tool != Expand && !LocalCapability(tool) ? false :"),
+        ["ConexyAI/Service/ConexyAgentRunner.Dispatch.cs"] = ("            var root = doc.RootElement;",
+            "            var root = doc.RootElement;\n            if (LocalDispatch is not null && toolCall.Function.Name != \"todo_write\")\n            {\n                if (!IsToolAllowed(toolCall.Function.Name) || LocalCapability?.Invoke(toolCall.Function.Name) != true)\n                    return new(toolCall.Id, \"Tool not enabled in the local client.\", true);\n                return await LocalDispatch(toolCall, ct);\n            }")
+    };
+    static async Task<byte[]> Git(string checkout, params string[] args)
+    {
+        var psi = new ProcessStartInfo("git") { UseShellExecute=false, RedirectStandardOutput=true, WorkingDirectory=checkout };
+        // Ignore local "replace" refs that could otherwise return content other than the pin.
+        psi.ArgumentList.Add("--no-replace-objects");
+        foreach (var arg in args) psi.ArgumentList.Add(arg);
+        using var p = Process.Start(psi) ?? throw new IOException("Cannot run git.");
+        using var ms = new MemoryStream();
+        await p.StandardOutput.BaseStream.CopyToAsync(ms);
+        await p.WaitForExitAsync();
+        if (p.ExitCode!=0) throw new IOException($"git {args[0]} failed ({p.ExitCode}).");
+        return ms.ToArray();
+    }
+    static void Check(bool ok, string error) { if (!ok) throw new InvalidDataException(error); }
+    static async Task Main(string[] args)
+    {
+        if(args.Length<2 || !new[]{"fetch","prepare","verify"}.Contains(args[0])) throw new ArgumentException("fetch <new checkout> | prepare|verify <checkout> <projection>");
+        var checkout = Path.GetFullPath(args[1]);
+        if (args[0]=="fetch") {
+            Check(args.Length==2 && !Directory.Exists(checkout) && !File.Exists(checkout), "Fetch requires a new checkout directory.");
+            Directory.CreateDirectory(checkout);
+            await Git(checkout, "init","-q");
+            await Git(checkout, "fetch","--no-tags","--depth=1",Repo,Pin);
+            await Git(checkout, "checkout","-q","--detach","FETCH_HEAD");
+        }
+        Check(Utf8.GetString(await Git(checkout,"rev-parse","HEAD")).Trim()==Pin,"Incorrect ConexyAI revision.");
+        if(args[0]=="fetch"){Console.WriteLine("Fetched "+Pin);return;}
+        Check(args.Length==3,"Projection directory required.");
+        var output=Path.GetFullPath(args[2]);
+        var write=args[0]=="prepare";
+        if(write) Check(!Directory.Exists(output)&&!File.Exists(output),"Projection path already exists; choose an empty destination or use verify.");
+        var parent=Path.GetDirectoryName(output) ?? throw new IOException("Invalid output path.");
+        Directory.CreateDirectory(parent);
+        var stage=write?Path.Combine(parent,".conexy-stage-"+Guid.NewGuid().ToString("N")):output;
+        if(write) Directory.CreateDirectory(stage);
+        var expected=new HashSet<string>(StringComparer.OrdinalIgnoreCase){".source-revision"};
+        int adapted=0;
+        try {
+            var tree=Utf8.GetString(await Git(checkout,"ls-tree","-r","-z",Pin,"--","ConexyAI","ConexyAI.Shared"));
+            foreach(var entry in tree.Split('\0',StringSplitOptions.RemoveEmptyEntries)) {
+                var tab=entry.IndexOf('\t'); Check(tab>0,"Invalid git tree entry.");
+                var rel=entry[(tab+1)..];
+                if(!(rel.EndsWith(".cs",StringComparison.Ordinal) || rel.EndsWith(".csproj",StringComparison.Ordinal)) || rel=="ConexyAI/Program.cs") continue;
+                var meta=entry[..tab].Split(' ');
+                Check(meta.Length==3 && meta[0]=="100644" && meta[1]=="blob" && Regex.IsMatch(meta[2],"^[0-9a-f]{40}$"),"Unexpected Git metadata");
+                Check(!Path.IsPathRooted(rel) && !rel.Contains('\\') && !rel.Contains(':') && rel.Split('/').All(t=>t.Length>0 && t!="." && t!="..")&&expected.Add(rel),"Unexpected projection path.");
+                var bytes=await Git(checkout,"cat-file","blob",meta[2]);
+                if(Edits.TryGetValue(rel,out var e)){
+                    var s=Utf8.GetString(bytes);
+                    Check(s.IndexOf(e.Before,StringComparison.Ordinal)>=0 && s.IndexOf(e.Before,StringComparison.Ordinal)==s.LastIndexOf(e.Before,StringComparison.Ordinal),"Non-unique projection adaptation anchor: "+rel);
+                    bytes=Utf8.GetBytes(s.Replace(e.Before,e.After,StringComparison.Ordinal)); adapted++;
+                }
+                var path=Path.Combine(stage,rel);
+                if(write) {Directory.CreateDirectory(Path.GetDirectoryName(path)!); await File.WriteAllBytesAsync(path,bytes);}
+                else Check(File.Exists(path) && bytes.AsSpan().SequenceEqual(File.ReadAllBytes(path)), "Changed or missing source: "+rel);
+            }
+            Check(expected.Count-1==502 && adapted==3,"Pinned source inventory mismatch.");
+            var revision=Path.Combine(stage,".source-revision");
+            if(write) {await File.WriteAllTextAsync(revision,Pin+"\n",Utf8); Directory.Move(stage,output);}
+            else {
+                Check(File.ReadAllText(revision).Trim()==Pin,"Projection revision mismatch.");
+                foreach(var f in Directory.EnumerateFiles(stage,"*",SearchOption.AllDirectories)) {
+                    var path=Path.GetRelativePath(stage,f).Replace('\\','/');
+                    if(path.Split('/').Any(s=>s=="obj"||s=="bin"))continue;
+                    Check(expected.Contains(path),"Unexpected projected file: "+path);
+                }
+            }
+            Console.WriteLine($"{args[0]}: {Pin}; 502 source files; 499 exact, 3 adapted.");
+        } finally {if(write && Directory.Exists(stage))Directory.Delete(stage,true);}
+    }
+}
