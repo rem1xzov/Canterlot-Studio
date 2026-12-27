@@ -65,7 +65,15 @@ async function noDownload(){assert.equal(await fs.readFile(downloadLog,'utf8').c
 async function clickNative(s,outer,choice){
  // Click the actual browser button. Native confirmation ownership and visible path checked separately.
  await s.click()
- await execute('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',path.join(__dirname,'portable-update-dialog.ps1'),'-OwnerPid',String(s.child.c.pid),'-ExpectedPath',outer,'-Choice',choice],{timeout:45000})
+ try {
+   // pwsh consumes UTF-8 scripts including the Russian caption on all runner locales.
+   const output=await execute('pwsh.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',path.join(__dirname,'portable-update-dialog.ps1'),'-OwnerPid',String(s.child.c.pid),'-ExpectedPath',outer,'-Choice',choice],{timeout:50000})
+   console.log(output.stdout.trim())
+ } catch(e) {
+   console.error('Native dialog diagnostics:',e.stdout||'',e.stderr||'')
+   try {console.error('Live update status:',await s.page.locator('.upgrade-banner,.upgrade-status,.problem').allTextContents())}catch{}
+   throw e
+ }
 }
 async function bounded(p,label,ms){let t;try{return await Promise.race([p,new Promise((_,fail)=>{t=setTimeout(()=>fail(Error(label)),ms)})])}finally{clearTimeout(t)}}
 async function verifyNewUi(s,outer){
