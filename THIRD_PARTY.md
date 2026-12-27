@@ -1,0 +1,17 @@
+# Source and distribution boundaries
+
+The MIT LICENSE is for original Canterlot Studio (formerly Harmony) UI, adapters, and build tooling only. It is not a sublicense for the ConexyAI engine, Python, Qt/PySide, .NET, NuGet packages, upstream assets or character IP. This is an unofficial fan project, not affiliated with Hasbro; personal avatar files are not included.
+
+The pinned [ConexyAI source](https://github.com/rem1xzov/ConexyAI/tree/ad30a756dcbf4645275d90815432a26a42fbe92b) is a separate upstream controlled by its owner. No repository-wide permission grant is supplied here. Build scripts project an authorized checkout into a private, ignored build directory and link the actual code; the public source tree does not contain its implementation or compiled assemblies. Obtain permission from the relevant rights holders before redistributing a combined build. This repository does not bundle official character images or audio.
+
+The local .NET host targets .NET 9 and the ASP.NET Core shared framework; restore retrieves dependencies declared in the separate upstream project, governed by their individual terms. CI should test only; do not treat a green run as clearance for binary distribution.
+
+## Private Windows test kit
+
+The interpreter is the [Python 3.13.17 Windows x64 embeddable package](https://www.python.org/downloads/release/python-31317/). The runtime preserves LICENSE.txt, including CPython notices. The isolated search path is configured in python313._pth. See [CPython source](https://www.python.org/ftp/python/3.13.17/Python-3.13.17.tar.xz). The test kit contains replaceable, dynamically loaded libraries extracted from the official wheels. See SOURCES.sha256, MANIFEST.sha256, portable.lock and the original distribution metadata under runtime/packages.
+
+PySide6 Essentials and Shiboken6 6.8.3 are used on the LGPLv3 option of their published licenses. The Qt commercial license reference in upstream metadata is not a grant of commercial terms. GPLv3 and LGPLv3 texts accompany the source in notices. Users may replace the libraries with compatible versions, modify them and reverse-engineer for debugging those modifications. Replace a library in a separate copy and test with SelfTest.cmd. Qt components and their bundled third-party dependencies retain their own licenses.
+
+Corresponding upstream archives are [Qt 6.8.3](https://download.qt.io/archive/qt/6.8/6.8.3/single/qt-everywhere-src-6.8.3.tar.xz) and [Qt for Python 6.8.3](https://download.qt.io/official_releases/QtForPython/pyside6/PySide6-6.8.3-src/pyside-setup-everywhere-src-6.8.3.tar.xz). Before public binary redistribution, verify the exact library builds, all transitive Qt notices, source availability and relinking obligations. This private verification kit has not completed that review.
+
+Python package notices are in notices and in the original wheel metadata. Runtime dependencies include anyio, h11, jaraco.classes, jaraco.context, jaraco.functools, keyring and more-itertools (MIT), httpcore, httpx, idna and pywin32-ctypes (BSD-3-Clause), certifi (MPL-2.0) and typing-extensions (PSF-2.0). [certifi source](https://pypi.org/project/certifi/2026.11.20/#files). The separate source build also uses PyInstaller and its hooks, altgraph, pefile, packaging and setuptools. See windows.lock and notices for versions and terms, including PyInstaller's bootloader exception. Inno Setup is a separately installed tool.

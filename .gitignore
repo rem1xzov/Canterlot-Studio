@@ -1,0 +1,17 @@
+__pycache__/
+build/
+dist/
+*.spec
+.venv/
+.ruff_cache/
+out/
+
+wheelhouse/
+portable-cache/
+private-check.zip
+
+# Private pinned upstream and local .NET build products.
+core/.upstream/
+core/publish/
+**/obj/
+**/bin/

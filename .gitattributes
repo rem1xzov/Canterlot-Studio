@@ -1,0 +1,4 @@
+# Keep upstream notice files byte-for-byte on checkout.
+notices/** -text -whitespace
+*.cmd text eol=crlf
+*.ps1 text eol=crlf

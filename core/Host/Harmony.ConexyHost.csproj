@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework><OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings>
+    <ConexyRoot Condition="'$(ConexyRoot)'==''">$(MSBuildThisFileDirectory)../.upstream</ConexyRoot>
+    <AssemblyName>Harmony.ConexyHost</AssemblyName><Product>Canterlot Studio</Product>
+    <DebugType>none</DebugType><DebugSymbols>false</DebugSymbols>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="$(ConexyRoot)/ConexyAI/ConexyAI.csproj" />
+  </ItemGroup>
+</Project>

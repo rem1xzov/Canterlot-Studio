@@ -1,0 +1,47 @@
+name: Canterlot Studio / real Conexy core
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+      QT_QPA_PLATFORM: offscreen
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Linux Qt runtime dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0
+      - name: Install Qt for source tests
+        run: python -m pip install -r requirements.txt
+      - name: Build from verified pinned source (no upstream config, no server)
+        run: |
+          python core/fetch.py --checkout ../ConexyAI --prepare
+          python core/build.py --restore
+          python ci/acceptance/conexy_provenance.py --harmony . --upstream ../ConexyAI
+      - name: Run independent Conexy checks and score the real GUI
+        run: |
+          dotnet build ../ConexyAI/ConexyAI.Tests/ConexyAI.Tests.csproj -c Release -m:1
+          dotnet ../ConexyAI/ConexyAI.Tests/bin/Release/net9.0/ConexyAI.Tests.dll harness
+          python -m unittest -v test_conexy_bridge
+          python ci/acceptance/conexy_ui_acceptance.py --harmony . --upstream ../ConexyAI --original-tests ../ConexyAI/ConexyAI.Tests/bin/Release/net9.0/ConexyAI.Tests.dll
+      # No binary uploads, pushes, releases, deployment tokens, or real provider credentials.

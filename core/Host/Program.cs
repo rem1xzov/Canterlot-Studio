@@ -1,0 +1,209 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using System.Text.Encodings.Web;
+using ConexyAI.Configuration;
+using ConexyAI.Contract;
+using ConexyAI.Model;
+using ConexyAI.Repository;
+using ConexyAI.Service;
+using ConexyAI.Service.Web;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+
+internal static class Program
+{
+    internal const string Revision = "ad30a756dcbf4645275d90815432a26a42fbe92b";
+    static readonly HashSet<string> Supported = ["file_read","file_write","str_replace_editor","workspace_list_files","bash","web_search","fetch_web_page"];
+    static readonly object OutputLock = new();
+    static readonly JsonSerializerOptions Wire = new(){ Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    static void Emit(object packet) { lock(OutputLock) { Console.WriteLine(JsonSerializer.Serialize(packet, Wire)); Console.Out.Flush(); } }
+    internal static string Field(JsonElement packet, string name, int maximum, bool required=true)
+    {
+        if (!packet.TryGetProperty(name, out var item))
+            return !required ? "" : throw new InvalidDataException();
+        if (item.ValueKind == JsonValueKind.Null && !required) return "";
+        if(item.ValueKind != JsonValueKind.String) throw new InvalidDataException();
+        var value = item.GetString()!;
+        if(value.Length>maximum || (required && string.IsNullOrWhiteSpace(value))) throw new InvalidDataException();
+        return value;
+    }
+    static Uri Endpoint(string input)
+    {
+        if(input.Any(char.IsWhiteSpace) || input.Contains('\\') || input.Contains('?') || input.Contains('#') ||
+           !Uri.TryCreate(input, UriKind.Absolute, out var u) || !string.IsNullOrEmpty(u.UserInfo) ||
+           (u.Scheme != "https" && !(u.Scheme == "http" && u.Host is "localhost" or "127.0.0.1" or "[::1]")))
+            throw new InvalidDataException();
+        return u;
+    }
+    public static async Task<int> Main()
+    {
+        Console.OutputEncoding = new UTF8Encoding(false);
+        var input = new BoundedInput(Console.OpenStandardInput());
+        Emit(new {type="hello",protocol=1,engine="ConexyAgentRunner",upstream=Revision,product="Canterlot Studio"});
+        using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(8));
+        string? scratch = null;
+        try
+        {
+            var startLine=await input.Next(cts.Token) ?? throw new InvalidDataException();
+            using var start=JsonDocument.Parse(startLine);
+            var msg=start.RootElement;
+            if(Field(msg,"type",24)!="start" || msg.GetProperty("protocol").GetInt32()!=1) throw new InvalidDataException();
+            var workspace=Field(msg,"workspace",4096);
+            if(!Path.IsPathFullyQualified(workspace) || workspace.StartsWith(@"\\") || workspace.StartsWith("//")) throw new InvalidDataException();
+            var prompt=Field(msg,"prompt",90000); var persona=Field(msg,"persona",14000,false);
+            int? personaIndex=null;
+            if(msg.TryGetProperty("personaIndex",out var pn)){
+                if(!pn.TryGetInt32(out int idx) || idx is <0 or >10)throw new InvalidDataException();
+                personaIndex=idx;
+            }
+            var preference=Field(msg,"styleNote",2000,false);
+            var stage=Field(msg,"stage",20,false);
+            if(stage is not ("" or "single" or "plan" or "implement" or "review")) throw new InvalidDataException();
+            var model=Field(msg,"model",240); var key=Field(msg,"key",8192,false);
+            var uri=Endpoint(Field(msg,"endpoint",2048));
+            var mode=Field(msg,"mode",32); // unknown modes cannot silently become writable
+            bool chat=mode is "chat" or "chat_only";
+            if(!chat && mode is not ("code" or "agent" or "task" or "plan" or "readonly")) throw new InvalidDataException();
+            var allowed=new HashSet<string>(StringComparer.Ordinal);
+            if(msg.TryGetProperty("tools",out var tools))
+            {
+                if(tools.ValueKind != JsonValueKind.Array || tools.GetArrayLength()>30) throw new InvalidDataException();
+                foreach(var tool in tools.EnumerateArray()) if(tool.GetString() is string t && Supported.Contains(t) && !chat) allowed.Add(t);
+            }
+            if(mode is "plan" or "readonly") allowed.IntersectWith(["file_read","workspace_list_files"]);
+            var history=new List<ChatMessage>();
+            if(msg.TryGetProperty("history",out var h))
+            {
+                if(h.ValueKind!=JsonValueKind.Array || h.GetArrayLength()>100) throw new InvalidDataException();
+                foreach(var pair in h.EnumerateArray())
+                {
+                    var role=Field(pair,"role",12);
+                    if(role is not ("user" or "assistant")) throw new InvalidDataException();
+                    history.Add(new ChatMessage(role, Field(pair,"content",48000,false)));
+                }
+            }
+            scratch=Directory.CreateTempSubdirectory("canterlot-turn-").FullName;
+            var hub=LocalServices.Hub(Emit);
+            using var http=new HttpClient(new BoundedTransport(uri,new SocketsHttpHandler{AllowAutoRedirect=false,UseProxy=false,UseCookies=false,ConnectTimeout=TimeSpan.FromSeconds(15),MaxResponseHeadersLength=32}));
+            var routes=LocalServices.Routes(uri,model,key);
+            var llm=new ConexyLlmClient(http,NullLogger<ConexyLlmClient>.Instance,Options.Create(new AiUpstreamOptions()),hub,routes);
+            var bus=new ToolPipe(Emit);
+            var pump=Task.Run(async ()=>{
+                try {
+                    while(!cts.IsCancellationRequested)
+                    {
+                        var raw=await input.Next(cts.Token);
+                        if(raw is null) { cts.Cancel(); return; }
+                        using var d=JsonDocument.Parse(raw); var ev=d.RootElement;
+                        if(Field(ev,"type",24)=="cancel") { cts.Cancel(); return; }
+                        bus.Receive(ev);
+                    }
+                } catch { cts.Cancel(); }
+            });
+            var runner=new ConexyAgentRunner(
+                LocalServices.Workspace(scratch),LocalServices.Closed<IConexyVisionService>(),llm,
+                LocalServices.Closed<IConexyGitHubService>(),LocalServices.Closed<IConexyEditorService>(),
+                LocalServices.Closed<IConexyBashService>(),new ConexyTodoService(hub, NullLogger<ConexyTodoService>.Instance),
+                LocalServices.Closed<IWebSearchService>(),hub,
+                LocalServices.Closed<IDangerousCommandClassifier>(),LocalServices.Closed<ICommandApprovalClassifier>(),
+                LocalServices.Closed<IPendingActionService>(),LocalServices.Budget,LocalServices.History(persona,history,personaIndex,preference,stage,chat),
+                NullLogger<ConexyAgentRunner>.Instance,LocalServices.Closed<IDocumentService>(),
+                Options.Create(new AgentOptions{ MaxIterations=12,AuditEnabled=false,MaxSelfCorrectionAttempts=2,ContextWindowTokens=32768,ContextReservedTokens=4096 }),
+                LocalServices.Closed<IWebPageFetcher>(),LocalServices.Closed<IChatSearchRepository>(),routes:routes)
+            {
+                LocalCapability=tool=>allowed.Contains(tool) || (!chat && allowed.Count>0 && tool=="todo_write"),
+                LocalDispatch=(call,ct)=>bus.Call(call,ct)
+            };
+            var job=new ConexyJob(Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),ConexyModelType.ConexyCoder,prompt,Incognito:true);
+            var context=new ConversationContext(job.TaskId,job.ChatId,job.UserId,runner.GetSystemPrompt(job.ModelType),prompt,Incognito:true,AuxiliaryContext:false);
+            var answer=await runner.RunLoopAsync(job,context,cts.Token);
+            cts.Token.ThrowIfCancellationRequested();
+            var outcome=runner.LastOutcome?.Code??"failed";
+            if(outcome!="completed") { Emit(new {type="error",text="Core ended without completing the task.",outcome}); return 2; }
+            Emit(new {type="done",text=answer,status="completed"});
+            return 0;
+        }
+        catch(OperationCanceledException) {Emit(new {type="done",text="",status="cancelled"});return 3;}
+        catch(Exception ex) { Emit(new {type="error",text="Core failed",code=ex.GetType().Name}); return 2; }
+        finally
+        {
+            cts.Cancel();
+            // The host never writes to the selected project. No recursive deletion of user material.
+            if(scratch!=null) try{Directory.Delete(scratch,recursive:false);}catch(IOException){}
+        }
+    }
+}
+internal sealed class BoundedInput(Stream input)
+{
+    readonly byte[] buf=new byte[4096]; int pos,len;
+    public async Task<string?> Next(CancellationToken ct)
+    {
+        using var line=new MemoryStream();
+        while(true)
+        {
+            if(pos>=len) {len=await input.ReadAsync(buf,ct); pos=0; if(len==0) return line.Length==0?null:throw new InvalidDataException();}
+            var end=Array.IndexOf(buf,(byte)'\n',pos,len-pos);
+            var n=(end<0?len:end)-pos;
+            if(line.Length+n>1024*1024) throw new InvalidDataException();
+            line.Write(buf,pos,n); pos+=n;
+            if(end>=0){pos++;return new UTF8Encoding(false,true).GetString(line.GetBuffer(),0,(int)line.Length).TrimEnd('\r');}
+        }
+    }
+}
+internal sealed class ToolPipe(Action<object> emit)
+{
+    readonly SemaphoreSlim serial=new(1,1);
+    readonly ConcurrentDictionary<string,TaskCompletionSource<JsonElement>> waits=new();
+    public void Receive(JsonElement ev)
+    {
+        if(Program.Field(ev,"type",24)!="tool_result" || !waits.TryRemove(Program.Field(ev,"id",80),out var t)) throw new InvalidDataException();
+        t.TrySetResult(ev.Clone());
+    }
+    public async Task<ConexyToolResult> Call(LlmToolCall call,CancellationToken ct)
+    {
+        await serial.WaitAsync(ct);
+        var id=Guid.NewGuid().ToString("N");var promise=new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
+        try{
+            ct.ThrowIfCancellationRequested();
+            if(call.Function.Arguments.Length>128000) return new(call.Id,"Tool arguments too large.",true);
+            using var doc=JsonDocument.Parse(call.Function.Arguments); if(doc.RootElement.ValueKind!=JsonValueKind.Object) return new(call.Id,"Invalid tool arguments.",true);
+            waits[id]=promise; emit(new {type="tool",id,name=call.Function.Name,args=doc.RootElement});
+            var m=await promise.Task.WaitAsync(ct); bool error=m.GetProperty("error").GetBoolean();
+            return new(call.Id,Program.Field(m,"output",128000,false),error){CommandExecuted=call.Function.Name=="bash" && m.TryGetProperty("executed",out var x) && x.ValueKind==JsonValueKind.True};
+        } finally { waits.TryRemove(id,out _);serial.Release(); }
+    }
+}
+internal sealed class BoundedTransport(Uri root,HttpMessageHandler inner):DelegatingHandler(inner)
+{
+    int calls;
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage req,CancellationToken ct)
+    {
+        var want=new Uri(root.ToString().TrimEnd('/')+"/chat/completions");
+        if(req.RequestUri!=want || req.Method!=HttpMethod.Post || Interlocked.Increment(ref calls)>12)throw new InvalidDataException("Local request limit.");
+        var res=await base.SendAsync(req,ct);
+        // Keep real production SSE streaming: apply byte bound without pre-buffering response.
+        if(res.Content.Headers.ContentLength>4*1024*1024){res.Dispose();throw new InvalidDataException("Response limit.");}
+        var copy=new HttpResponseMessage(res.StatusCode);
+        // 'res' must remain alive while its stream is consumed; ownership transfers to the capped stream.
+        Stream stream;
+        try {stream=await res.Content.ReadAsStreamAsync(ct);} catch {res.Dispose();throw;}
+        copy.Content=new StreamContent(new CappedStream(stream,res));
+        foreach(var h in res.Content.Headers) copy.Content.Headers.TryAddWithoutValidation(h.Key,h.Value);
+        return copy;
+    }
+}
+internal sealed class CappedStream(Stream source,HttpResponseMessage owner):Stream
+{
+    long remaining=4*1024*1024;
+    int Count(int n){if((remaining-=n)<0)throw new InvalidDataException("Response limit.");return n;}
+    public override int Read(byte[] b,int o,int c)=>Count(source.Read(b,o,c));
+    public override async Task<int> ReadAsync(byte[] b,int o,int c,CancellationToken ct)=>Count(await source.ReadAsync(b.AsMemory(o,c),ct));
+    public override async ValueTask<int> ReadAsync(Memory<byte> b,CancellationToken ct=default)=>Count(await source.ReadAsync(b,ct));
+    protected override void Dispose(bool disposing){if(disposing)owner.Dispose();base.Dispose(disposing);}
+    public override bool CanRead=>true;public override bool CanSeek=>false;public override bool CanWrite=>false;
+    public override long Length=>throw new NotSupportedException();public override long Position{get=>throw new NotSupportedException();set=>throw new NotSupportedException();}
+    public override void Flush(){}public override long Seek(long x,SeekOrigin o)=>throw new NotSupportedException();
+    public override void SetLength(long x)=>throw new NotSupportedException();public override void Write(byte[] b,int o,int c)=>throw new NotSupportedException();
+}
