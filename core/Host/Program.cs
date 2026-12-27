@@ -1,3 +1,4 @@
+using Canterlot.Studio;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
@@ -58,6 +59,11 @@ internal static class Program
                 if(!pn.TryGetInt32(out int idx) || idx is <0 or >10)throw new InvalidDataException();
                 personaIndex=idx;
             }
+            // Old protocol-1 callers may supply a roster index or an allowlisted display name.
+            var id=Field(msg,"personaId",80,false);
+            var voice = id.Length != 0 ? CharacterVoice.ById(id) ?? throw new InvalidDataException("Unknown character ID.") :
+                personaIndex is int n ? CharacterVoice.ByIndex(n) : CharacterVoice.LegacyName(persona.Split(',',2)[0].Trim());
+            if(id.Length != 0 && personaIndex is int legacy && CharacterVoice.ByIndex(legacy)?.Id != id) throw new InvalidDataException("Conflicting character IDs.");
             var preference=Field(msg,"styleNote",2000,false);
             var stage=Field(msg,"stage",20,false);
             if(stage is not ("" or "single" or "plan" or "implement" or "review")) throw new InvalidDataException();
@@ -108,7 +114,7 @@ internal static class Program
                 LocalServices.Closed<IConexyBashService>(),new ConexyTodoService(hub, NullLogger<ConexyTodoService>.Instance),
                 LocalServices.Closed<IWebSearchService>(),hub,
                 LocalServices.Closed<IDangerousCommandClassifier>(),LocalServices.Closed<ICommandApprovalClassifier>(),
-                LocalServices.Closed<IPendingActionService>(),LocalServices.Budget,LocalServices.History(persona,history,personaIndex,preference,stage,chat),
+                LocalServices.Closed<IPendingActionService>(),LocalServices.Budget,LocalServices.History(voice,history,preference,stage,chat),
                 NullLogger<ConexyAgentRunner>.Instance,LocalServices.Closed<IDocumentService>(),
                 Options.Create(new AgentOptions{ MaxIterations=12,AuditEnabled=false,MaxSelfCorrectionAttempts=2,ContextWindowTokens=32768,ContextReservedTokens=4096 }),
                 LocalServices.Closed<IWebPageFetcher>(),LocalServices.Closed<IChatSearchRepository>(),routes:routes)

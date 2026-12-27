@@ -9,7 +9,7 @@ static JsonElement J(object value)=>JsonSerializer.SerializeToElement(value);
 if(args.Length>0 && args[0]=="child"){
     Emit(new{type="hello",protocol=1,engine="ConexyAgentRunner",upstream=StudioHost.CoreRevision});
     var start=JsonDocument.Parse(Console.ReadLine()!).RootElement;
-    if(start.GetProperty("model").GetString()!="mock"||start.GetProperty("personaIndex").GetInt32()!=0||start.GetProperty("key").GetString()!="sentinel-secret-value"||start.GetProperty("history").GetArrayLength()!=2||Environment.GetEnvironmentVariable("CANTERLOT_FORBIDDEN_TEST")!=null)return 9;
+    if(start.GetProperty("model").GetString()!="mock"||start.GetProperty("personaId").GetString()!="rainbow-dash"||start.GetProperty("key").GetString()!="sentinel-secret-value"||start.GetProperty("history").GetArrayLength()!=2||Environment.GetEnvironmentVariable("CANTERLOT_FORBIDDEN_TEST")!=null)return 9;
     if(args[1]=="stop"){await Task.Delay(Timeout.Infinite);return 1;}
     Emit(new{type="status",text="Работаю"});Emit(new{type="delta",text="<th"});Emit(new{type="delta",text="ink>private</think>hello\n"});
     const string id="8f27682ffb1b42b398578202b88a37ea";

@@ -9,7 +9,6 @@ namespace Canterlot.Studio;
 public sealed class StudioHost
 {
     public const string CoreRevision = "ad30a756dcbf4645275d90815432a26a42fbe92b";
-    static readonly string[] Names = ["Rainbow Dash","Twilight","Rarity","Fluttershy","Pinkie Pie","Applejack","Sunset Shimmer","Starlight Glimmer","Princess Celestia","Princess Luna","Princess Cadance"];
     readonly Func<ProcessStartInfo> launch;
     public StudioHost() : this(() => {
         var dir = Path.Combine(AppContext.BaseDirectory, "core-host");
@@ -37,8 +36,7 @@ public sealed class StudioHost
         var buffer=new List<object>();int chars=0;
         foreach(var h in entries){if(h.Content==null || h.Content.Length>32000 || chars+h.Content.Length>48000) break; chars+=h.Content.Length;buffer.Add(new{role=h.Role,content=redact.Clean(h.Content)});}
         buffer.Reverse(); if(buffer.Count>0 && entries[buffer.Count-1].Role!="user") buffer.RemoveAt(0);
-        var index=int.TryParse(profile,out var n) && n>=0 && n<11 ? n : Array.FindIndex(Names,p=>p.Equals(profile,StringComparison.OrdinalIgnoreCase));
-        if(index<0) throw new ArgumentException("Неизвестный профиль.");
+        var voice=CharacterVoice.FromProfile(profile) ?? throw new ArgumentException("Неизвестный профиль.");
         var tools=new WorkspaceTools(workspace,redact,review);
         var ps=launch(); SafeEnvironment(ps,false); InheritHostRuntime(ps); ps.UseShellExecute=false;ps.CreateNoWindow=true;ps.RedirectStandardOutput=true;ps.RedirectStandardInput=true;ps.RedirectStandardError=true;
         ps.StandardInputEncoding=new UTF8Encoding(false); ps.StandardOutputEncoding=new UTF8Encoding(false,true);
@@ -51,7 +49,7 @@ public sealed class StudioHost
             var reader=new BoundedFrames(proc.StandardOutput.BaseStream);
             JsonElement hello=await reader.Next(deadline.Token);if(Type(hello)!="hello" || hello.GetProperty("protocol").GetInt32()!=1 || hello.GetProperty("engine").GetString()!="ConexyAgentRunner" || hello.GetProperty("upstream").GetString()!=CoreRevision) throw new InvalidDataException("Несовместимая версия ядра.");
             async Task Send(object m){ var packet=JsonSerializer.Serialize(m); if(Encoding.UTF8.GetByteCount(packet)>1000000) throw new InvalidDataException("Запрос слишком велик."); await proc.StandardInput.WriteLineAsync(packet.AsMemory(),deadline.Token);await proc.StandardInput.FlushAsync(deadline.Token); }
-            await Send(new {type="start",protocol=1,workspace,endpoint=uri.AbsoluteUri.TrimEnd('/'),model,key=apiKey,prompt,history=buffer,personaIndex=index,stage=stage is "readonly"?"plan":stage is "chat"?"single":stage,mode=stage switch {"chat"=>"chat","plan" or "review" or "readonly"=>"readonly",_=>"code"},tools=permitted});
+            await Send(new {type="start",protocol=1,workspace,endpoint=uri.AbsoluteUri.TrimEnd('/'),model,key=apiKey,prompt,history=buffer,personaId=voice.Id,stage=stage is "readonly"?"plan":stage is "chat"?"single":stage,mode=stage switch {"chat"=>"chat","plan" or "review" or "readonly"=>"readonly",_=>"code"},tools=permitted});
             var calls=new HashSet<string>();var stream=new VisibleStream(redact,s=>onEvent("delta",s));
             while(true){
                 deadline.Token.ThrowIfCancellationRequested();var f=await reader.Next(deadline.Token);

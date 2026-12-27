@@ -1,0 +1,60 @@
+name: Canterlot Studio portable (WebView2)
+on:
+  push:
+    branches: [main, 'release/v0.4.*']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  portable:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.405'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - name: Build pinned core and actual portable EXE
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$true
+          ./build.ps1 -Fetch
+          npm.cmd ci --prefix desktop --no-audit --no-fund
+          ./desktop/Portable.ps1
+      - name: Run provider, tool-loop and interface regressions
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$true
+          dotnet run --project ci/acceptance/ProviderSmoke -c Release
+          $hostExe=(Resolve-Path artifacts/private/package/core-host/Harmony.ConexyHost.exe).Path
+          dotnet run --project ci/acceptance/CoreSmoke -c Release -- wire $hostExe
+          dotnet run --project ci/acceptance/CoreSmoke -c Release -- voices $hostExe
+          npm.cmd run --prefix desktop test:pickers
+      - name: Exercise both pickers in the real Windows portable
+        env:
+          CANTERLOT_DISPOSABLE_USER: '1'
+        run: node desktop/tests/portable-windows.cjs artifacts/Canterlot-Studio.exe
+      - name: Record identity of the private, tested EXE
+        run: |
+          $ErrorActionPreference='Stop'
+          $exe=(Get-Item artifacts/Canterlot-Studio.exe)
+          $projectVersion=([xml](Get-Content desktop/Canterlot.csproj -Raw)).Project.PropertyGroup.Version
+          $version=[Reflection.AssemblyName]::GetAssemblyName($exe.FullName).Version
+          if($version.ToString() -ne "$projectVersion.0"){throw "Wrong portable launcher version: $version"}
+          $hash=(Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "Portable $version, $($exe.Length) bytes, SHA-256: $hash" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          # No publication as a side effect of building/testing the application.

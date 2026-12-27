@@ -128,12 +128,12 @@ function Studio(){
      </div></div>
     </div>}/>
   </div></div></main>
-  <BottomSheet open={panel==='profiles'} title="Помощник" onClose={close}>
+  <BottomSheet appearance="picker" open={panel==='profiles'} title="Помощник" onClose={close}>
    <div className="roster">{s.profiles.map((a,i)=><button key={a.id} className="modelpicker__item" onClick={()=>call('profile',{index:i})}>
     <Face i={i} size={46}/><span><strong>{a.name}</strong><small>{a.role}</small></span>{i===s.index&&<CheckIcon size={16}/>}
    </button>)}</div>
   </BottomSheet>
-  <BottomSheet open={panel==='settings'} title="Подключение модели" onClose={()=>{if(!checking)close()}}>
+  <BottomSheet appearance="picker" open={panel==='settings'} title="Подключение модели" onClose={()=>{if(!checking)close()}}>
    <div className="connection">
     <div className="by"><Face i={s.index} size={36}/><div>{p.name}<small>{p.role}</small></div></div>
     <div className="provider-tabs">{groups.map(g=><button key={g} aria-pressed={group===g} disabled={checking} onClick={()=>switchGroup(g)}>{g}</button>)}</div>

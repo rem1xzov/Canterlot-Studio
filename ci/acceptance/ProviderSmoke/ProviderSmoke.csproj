@@ -5,5 +5,5 @@
     <Nullable>enable</Nullable>
     <OutputType>Exe</OutputType>
   </PropertyGroup>
-  <ItemGroup><Compile Include="../../../desktop/Providers.cs" Link="Providers.cs"/></ItemGroup>
+  <ItemGroup><ProjectReference Include="../../../native/Canterlot.Protocol/Canterlot.Protocol.csproj"/><Compile Include="../../../desktop/Providers.cs" Link="Providers.cs"/></ItemGroup>
 </Project>

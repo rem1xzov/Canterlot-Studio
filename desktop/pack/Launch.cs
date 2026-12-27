@@ -6,7 +6,7 @@ using System.Reflection;
 using System.Windows.Forms;
 [assembly:AssemblyTitle("Canterlot Studio")]
 [assembly:AssemblyProduct("Canterlot Studio")]
-[assembly:AssemblyVersion("0.4.0.0")]
+[assembly:AssemblyVersion("0.4.1.0")]
 class Launch {
  [STAThread] static void Main(){
   try {

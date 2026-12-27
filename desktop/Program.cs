@@ -166,13 +166,10 @@ sealed class Studio : Form
                     (cli=="copilot"?" Текст запроса будет виден в аргументах процесса.":"");
                 if(!await Review("Передать задачу в "+provider.Name+"?",detail))throw new ArgumentException("Передача отменена.");
                 Post(new{type="event",kind="status",value="Ожидаю ответ · "+provider.Name});
-                var prior=string.Join("\n",history.TakeLast(8).Select(h=>h.Role+": "+h.Text));
-                var budget=Math.Max(0,25000-text.Length);
-                if(prior.Length>budget)prior=prior[^budget..];
-                result=await Subscription.Run(cli,root,p.Prompt+"\nИстория диалога:\n"+prior+"\nЗапрос пользователя:\n"+text,cts.Token);
+                result=await Subscription.Run(cli,root,p.Id,p.Prompt,history.Select(h=>(h.Role,h.Text)),text,cts.Token);
             }else{
             Providers.RequireKey(provider,store.ReadKey(p.Id,p.Endpoint)??"",false);
-            result=await host.RunAsync(root,p.Endpoint,p.Model,store.ReadKey(p.Id,p.Endpoint),index.ToString(),text,
+            result=await host.RunAsync(root,p.Endpoint,p.Model,store.ReadKey(p.Id,p.Endpoint),p.Id,text,
                 history.Select(h=>(h.Role,h.Text)).ToArray(),Review,(kind,value)=>Post(new{type="event",kind,value}),cts.Token,"single",web);
             }
             if(result.Length>32768){

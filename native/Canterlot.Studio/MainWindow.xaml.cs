@@ -178,7 +178,7 @@ public partial class MainWindow : Window
                 }
                 var answer=AddMessage(p.Name,"",false);
                 var operations=new OperationGroup(Transcript,p.Name);CurrentStatus.Text=p.Name+" · Запрос к модели";
-                var key=store.ReadKey(p.Id,p.Endpoint);var profileIndex=Array.FindIndex(store.Profiles.ToArray(),x=>x.Id==p.Id);
+                var key=store.ReadKey(p.Id,p.Endpoint);
                 void OnEvent(string kind,string value){
                     if(closing||token.IsCancellationRequested)return;
                     Dispatcher.Invoke(()=>{
@@ -188,7 +188,7 @@ public partial class MainWindow : Window
                         operations.Event(kind,value);if(kind is "tool" or "result")CurrentStatus.Text=p.Name+" · "+value;
                     });
                 }
-                var final=await host.RunAsync(root,p.Endpoint,p.Model,key,profileIndex.ToString(CultureInfo.InvariantCulture),input,historyWire,(a,b)=>Review(a,b,token),OnEvent,token,stage,WebConsent.IsChecked==true);
+                var final=await host.RunAsync(root,p.Endpoint,p.Model,key,p.Id,input,historyWire,(a,b)=>Review(a,b,token),OnEvent,token,stage,WebConsent.IsChecked==true);
                 token.ThrowIfCancellationRequested();answer.Text=final.Length==0?"Ответ без текста":final;
                 results.Add(team?p.Name+": "+answer.Text:answer.Text);
             }

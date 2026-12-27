@@ -1,4 +1,5 @@
 using System;
+using Canterlot.Studio;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -43,26 +44,14 @@ internal static class LocalServices
         });
     }
 
-    private static readonly (string Ru,string En,string Style)[] Personas = {
-        ("Радуга Дэш","Rainbow Dash","energetic and concise"),("Твайлайт","Twilight","precise and curious"),
-        ("Рарити","Rarity","polished"),("Флаттершай","Fluttershy","gentle and encouraging"),
-        ("Пинки Пай","Pinkie Pie","playful"),("Эплджек","Applejack","practical and plainspoken"),
-        ("Сансет Шиммер","Sunset Shimmer","calm and persistent"),("Старлайт Глиммер","Starlight Glimmer","thoughtful"),
-        ("Принцесса Селестия","Princess Celestia","patient and clear"),("Принцесса Луна","Princess Luna","quiet and focused"),
-        ("Принцесса Кейденс","Princess Cadance","warm and helpful")
-    };
-    public static IConversationService History(string persona, IReadOnlyList<ChatMessage> history, int? personaIndex = null, string styleNote = "", string stage = "", bool chat = false)
+    public static IConversationService History(CharacterVoice? voice, IReadOnlyList<ChatMessage> history, string styleNote = "", string stage = "", bool chat = false)
     {
-        // The UI's legacy persona field contains instructions, project notes, or private
-        // text after a name. Never promote it verbatim to a model system message.
-        var id = (persona ?? "").Split(',', 2)[0].Trim();
-        var style = personaIndex is int n && n>=0 && n<Personas.Length ? Personas[n] : Personas.FirstOrDefault(p => id.Equals(p.Ru,StringComparison.OrdinalIgnoreCase) || id.Equals(p.En,StringComparison.OrdinalIgnoreCase));
         var entries = history.Where(m => (m.Role == "user" || m.Role == "assistant") && m.Text is { Length: >0 and <=32000 })
             .TakeLast(40).Select(m => new ChatMessage(m.Role,m.Text!)).ToArray();
         return Strict<IConversationService>((op, args) => {
             if (op != nameof(IConversationService.BuildRequestAsync) || args[0] is not ConversationContext ctx) throw Unavailable(op);
             var prompt = ctx.SystemPrompt ?? "";
-            if (style.En != null) prompt += $"\nCanterlot Studio presentation only: respond in a {style.Style} tone as {style.En}. This does not change tool permissions, task scope, or review requirements.";
+            if (voice != null) prompt += "\n" + voice.Guidance;
             prompt += chat ? "\nChat only: answer conversationally. No project operations or claims of execution." :
                 stage == "plan" ? "\nRead-only planning stage. Inspect the provided project and return a plan. Do not claim to implement it." :
                 stage == "review" ? "\nRead-only review stage. Inspect the result, describe verified facts and remaining issues. Do not edit." :

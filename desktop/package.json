@@ -1,1 +1,1 @@
-{"private":true,"scripts":{"build":"node build.cjs"},"dependencies":{"react":"18.3.1","react-dom":"18.3.1","marked":"14.0.0","dompurify":"3.5.1"},"devDependencies":{"esbuild":"0.21.5","postcss":"8.5.6","tailwindcss":"3.4.19"}}
+{"private":true,"scripts":{"build":"node build.cjs","test:pickers":"node tests/pickers.cjs"},"dependencies":{"dompurify":"3.5.1","marked":"14.0.0","react":"18.3.1","react-dom":"18.3.1"},"devDependencies":{"esbuild":"0.21.5","playwright-core":"1.58.2","postcss":"8.5.6","tailwindcss":"3.4.19"}}

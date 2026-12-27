@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
@@ -28,6 +29,8 @@ import { triggerHaptic } from '../utils/haptics';
  */
 export interface BottomSheetProps {
   open: boolean;
+  /** Picker surfaces share their host window material without fading content. */
+  appearance?: 'default' | 'picker';
   onClose: () => void;
   /** Заголовок над контентом; необязателен. */
   title?: ReactNode;
@@ -56,8 +59,10 @@ export function BottomSheet({
   ariaLabel,
   children,
   className = '',
+  appearance = 'default',
   showHandle = true,
 }: BottomSheetProps) {
+  const titleId = useId();
   const presence = usePresence(open, duration.screen);
   const panelRef = useRef<HTMLDivElement>(null);
   const startYRef = useRef(0);
@@ -106,7 +111,7 @@ export function BottomSheet({
     (target: number, from: number, velocityPxPerMs: number, done?: () => void) => {
       stopSpring();
       if (prefersReducedMotion()) {
-        if (panelRef.current) panelRef.current.style.transform = `translate3d(0, ${target}px, 0)`;
+        if (panelRef.current) panelRef.current.style.transform = target === 0 ? '' : `translateY(${target}px)`;
         done?.();
         return;
       }
@@ -122,7 +127,7 @@ export function BottomSheet({
         x += v * dt;
         if (panelRef.current) panelRef.current.style.transform = `translate3d(0, ${Math.max(0, x)}px, 0)`;
         if (Math.abs(x - target) < 0.5 && Math.abs(v) < 6) {
-          if (panelRef.current) panelRef.current.style.transform = `translate3d(0, ${target}px, 0)`;
+          if (panelRef.current) panelRef.current.style.transform = target === 0 ? '' : `translateY(${target}px)`;
           springFrameRef.current = null;
           done?.();
           return;
@@ -157,6 +162,9 @@ export function BottomSheet({
 
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (!open || e.button !== 0) return;
+    if (appearance === 'picker') {
+      for (const animation of panelRef.current?.getAnimations() ?? []) animation.cancel();
+    }
     stopSpring();
     draggingRef.current = true;
     setDragging(true);
@@ -187,7 +195,7 @@ export function BottomSheet({
   const reduced = prefersReducedMotion();
 
   return createPortal(
-    <div className={`bottom-sheet-root${presence.closing ? ' is-closing' : ''}`}>
+    <div className={`bottom-sheet-root${appearance === 'picker' ? ' studio-picker' : ''}${presence.closing ? ' is-closing' : ''}`}>
       <div
         className="bottom-sheet-backdrop"
         onClick={onClose}
@@ -199,6 +207,7 @@ export function BottomSheet({
         role="dialog"
         aria-modal="true"
         aria-label={ariaLabel}
+        aria-labelledby={title && !ariaLabel ? titleId : undefined}
         style={reduced ? { animation: 'none' } : undefined}
       >
         {showHandle && (
@@ -212,7 +221,7 @@ export function BottomSheet({
             <span className="bottom-sheet-handle__bar" />
           </div>
         )}
-        {title && <div className="bottom-sheet-title">{title}</div>}
+        {title && <div id={titleId} className="bottom-sheet-title">{title}</div>}
         <div className="bottom-sheet-body">{children}</div>
       </div>
     </div>,

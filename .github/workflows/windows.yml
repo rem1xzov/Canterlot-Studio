@@ -1,4 +1,4 @@
-name: Native Canterlot Studio and pinned Conexy
+name: Legacy WPF and pinned Conexy regression checks
 on:
   push:
     branches: [main, 'release/v0.2.1']

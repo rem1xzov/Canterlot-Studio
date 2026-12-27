@@ -43,3 +43,19 @@ button:disabled{cursor:default}
 .connection button:disabled{opacity:.42}
 .cli-help{display:grid;gap:12px;line-height:1.55}.cli-help button{justify-self:start}
 .cli-help p{color:#c3bfb9}.cli-help code{user-select:text;color:var(--text)}
+
+/* Keep the desktop pickers on the same flat canvas as the rest of the studio.
+   Only slide the panel: animating opacity rasterizes the label/avatar subtree.
+   No fill/transform hint at rest, including after a cancelled handle drag. */
+.studio-picker .bottom-sheet-panel {
+  background: var(--studio-picker-bg, #101114);
+  color: var(--text);
+  will-change: auto;
+  animation: studio-picker-in var(--motion-screen, 240ms) var(--ease-out);
+}
+html[data-theme="light"] .studio-picker { --studio-picker-bg: var(--surface-solid) }
+.studio-picker.is-closing .bottom-sheet-panel {
+  animation: studio-picker-out var(--motion-menu-out, 110ms) var(--ease-in) forwards;
+}
+@keyframes studio-picker-in { from { transform: translateY(100%) } to { transform: none } }
+@keyframes studio-picker-out { from { transform: none } to { transform: translateY(100%) } }
