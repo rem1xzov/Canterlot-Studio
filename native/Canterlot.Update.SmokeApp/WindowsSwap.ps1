@@ -11,12 +11,14 @@ $helpers=Join-Path $root 'helpers'
 $exitOK=$false
 try {
     New-Item -ItemType Directory -Path $live,$stage,$helpers -Force | Out-Null
-    # Match the actual release helper layout: exactly one executable is copied to staging.
-    & dotnet publish "$native/Canterlot.UpdateHelper/Canterlot.UpdateHelper.csproj" -c $Configuration -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -o $helpers
+    # Match the actual release helper layout: framework-dependent apphost + exact companion set.
+    & dotnet publish "$native/Canterlot.UpdateHelper/Canterlot.UpdateHelper.csproj" -c $Configuration -r win-x64 --self-contained false -p:DebugType=none -o $helpers
     if($LASTEXITCODE){throw 'Helper publish failed'}
     & dotnet publish "$PSScriptRoot/Canterlot.Update.SmokeApp.csproj" -c $Configuration -r win-x64 --self-contained false -o $live
     if($LASTEXITCODE){throw 'Fixture publish failed'}
-    Copy-Item (Join-Path $helpers 'Canterlot.UpdateHelper.exe') $live
+    foreach($name in 'Canterlot.UpdateHelper.exe','Canterlot.UpdateHelper.dll','Canterlot.UpdateHelper.deps.json','Canterlot.UpdateHelper.runtimeconfig.json','Canterlot.Update.dll') {
+        Copy-Item -LiteralPath (Join-Path $helpers $name) -Destination $live -Force
+    }
     Copy-Item "$live/*" $stage -Recurse
     foreach($info in @(@{dir=$live;ver='1.0.0'},@{dir=$stage;ver='2.0.0'})) {
         $items=@(Get-ChildItem -LiteralPath $info.dir -File -Recurse | ForEach-Object {[IO.Path]::GetRelativePath($info.dir,$_.FullName).Replace('\','/')})
@@ -33,11 +35,15 @@ try {
         $helper.Kill()
         throw 'Helper timed out'
     }
+    # Depending on PowerShell's process-tree wait semantics, the relaunched app can still
+    # be cleaning its staging files just after the swap helper exits. Bound this wait.
+    $deadline=[DateTime]::UtcNow.AddSeconds(35)
+    while((Test-Path $work) -and [DateTime]::UtcNow -lt $deadline){Start-Sleep -Milliseconds 100}
     $confirmed=[IO.File]::ReadAllText((Join-Path $root 'activation.json'))
     $marker=Get-Content (Join-Path $live 'canterlot.install.json') -Raw|ConvertFrom-Json
-    if($confirmed -ne '2.0.0' -or $marker.version -ne '2.0.0' -or [IO.File]::ReadAllText((Join-Path $root 'profile.json')) -ne 'keep-me' -or (Test-Path (Join-Path $work 'previous'))){throw 'Relaunch or cleanup not confirmed'}
+    if($confirmed -ne '2.0.0' -or $marker.version -ne '2.0.0' -or [IO.File]::ReadAllText((Join-Path $root 'profile.json')) -ne 'keep-me' -or (Test-Path $work)){throw 'Relaunch or cleanup not confirmed'}
     $exitOK=$true
-    Write-Output 'PASS Windows: locked old app exits; single-file helper swaps install; 2.0.0 relaunch acknowledges readiness; sibling profile preserved.'
+    Write-Output 'PASS Windows: locked old app exits; framework-dependent helper swaps install; 2.0.0 relaunch acknowledges readiness; sibling profile preserved.'
 } finally {
     if($exitOK){Remove-Item -LiteralPath $root -Recurse -Force}
     else {Write-Warning "Disposable fixture retained for diagnosis: $root"}

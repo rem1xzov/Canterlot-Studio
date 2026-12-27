@@ -4,3 +4,6 @@
 *.xaml text eol=lf
 *.ps1 text eol=crlf
 *.yml text eol=lf
+
+# Preserve publisher notice bytes; verified by SHA-256.
+notices/** -text -whitespace

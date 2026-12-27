@@ -42,8 +42,7 @@ public sealed class StudioUpdater : IDisposable
             var stage=Path.Combine(transaction,"new");
             await PackageTree.Extract(zip,stage,timeout.Token).ConfigureAwait(false);
             PackageTree.Validate(stage,offer.Version);
-            var exe=Path.Combine(transaction,PackageTree.Helper);
-            File.Copy(Path.Combine(root,PackageTree.Helper),exe);
+            var exe=PackageTree.StageHelper(root,transaction);
             using var current=Process.GetCurrentProcess();
             var job=new UpdateJob(Path.GetFileName(root),from,offer.Version,current.Id,current.StartTime.ToUniversalTime().Ticks);
             File.WriteAllBytes(Path.Combine(transaction,"job.json"),JsonSerializer.SerializeToUtf8Bytes(job));
@@ -88,14 +87,7 @@ public sealed class StudioUpdater : IDisposable
             {
                 try { using var p=Process.GetProcessById(pid); using var t=new CancellationTokenSource(TimeSpan.FromMinutes(2)); await p.WaitForExitAsync(t.Token); }
                 catch(ArgumentException) { }
-                PackageTree.NoLinks(work);
-                var jobPath=Path.Combine(work,"job.json"); var exe=Path.Combine(work,PackageTree.Helper);
-                if(Directory.GetFileSystemEntries(work).Length!=2 || !File.Exists(jobPath) || !File.Exists(exe)) return;
-                PackageTree.NoLinks(jobPath); PackageTree.NoLinks(exe);
-                if(new FileInfo(jobPath).Length>4096) return;
-                var job=JsonSerializer.Deserialize<UpdateJob>(File.ReadAllBytes(jobPath));
-                if(job is null||job.InstallName!=Path.GetFileName(root)||job.Next!=PackageTree.VersionOf(root))return;
-                File.Delete(exe); File.Delete(jobPath); Directory.Delete(work,false);
+                PackageTree.CleanupHelper(work,job=>job.InstallName==Path.GetFileName(root)&&job.Next==PackageTree.VersionOf(root));
             }
             catch(Exception e) when (e is IOException or UnauthorizedAccessException or OperationCanceledException or JsonException or InvalidDataException or InvalidOperationException or System.ComponentModel.Win32Exception) { }
         });

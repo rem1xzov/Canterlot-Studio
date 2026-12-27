@@ -6,6 +6,46 @@ namespace Canterlot.Update;
 internal static class PackageTree
 {
     internal const string Marker = "canterlot.install.json", App = "Canterlot.Studio.exe", Helper = "Canterlot.UpdateHelper.exe";
+    // In the small framework-dependent install the apphost requires this exact companion set.
+    // Older single-file helpers ship none of the helper-specific companions; the app's own
+    // Canterlot.Update.dll may be present in either layout. Partial layouts fail closed.
+    static readonly string[] HelperCompanions=["Canterlot.UpdateHelper.dll","Canterlot.UpdateHelper.deps.json","Canterlot.UpdateHelper.runtimeconfig.json"];
+    static readonly string[] FrameworkHelper=[Helper,..HelperCompanions,"Canterlot.Update.dll"];
+    internal static string[] HelperFiles(string root)
+    {
+        var files=HelperCompanions.Any(f=>File.Exists(Path.Combine(root,f))||Directory.Exists(Path.Combine(root,f))) ? FrameworkHelper : [Helper];
+        foreach(var file in files)
+        {
+            var path=Path.Combine(root,file);
+            if(!File.Exists(path) || Directory.Exists(path)) throw new InvalidDataException("Update helper package is incomplete. Download a clean Canterlot Studio package.");
+            NoLinks(path);
+        }
+        return [..files];
+    }
+
+    internal static string StageHelper(string from,string target)
+    {
+        NoLinks(target);
+        foreach(var file in HelperFiles(from)) File.Copy(Path.Combine(from,file),Path.Combine(target,file));
+        return Path.Combine(target,Helper);
+    }
+
+    // Used only after a successful readiness handshake and after the helper exited. Decline
+    // to remove any transaction containing backups or unexpected file names/directories.
+    internal static bool CleanupHelper(string work,Func<UpdateJob,bool> matchesJob)
+    {
+        NoLinks(work);
+        var jobPath=Path.Combine(work,"job.json");
+        var files=HelperFiles(work).Append("job.json").ToArray();
+        if(!Directory.GetFileSystemEntries(work).Select(Path.GetFileName).ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(files))return false;
+        NoLinks(jobPath);
+        if(new FileInfo(jobPath).Length>4096) return false;
+        var job=JsonSerializer.Deserialize<UpdateJob>(File.ReadAllBytes(jobPath));
+        if(job is null || !matchesJob(job))return false;
+        foreach(var f in files) File.Delete(Path.Combine(work,f));
+        Directory.Delete(work,false); return true;
+    }
+
     internal const int MaxEntries = 8192;
     const long MaxFile = 280L<<20, MaxTree=768L<<20;
 
@@ -101,6 +141,7 @@ internal static class PackageTree
             }
         }
         if(!actual.SetEquals(allowed)) throw new InvalidDataException("Install tree does not match its inventory.");
+        HelperFiles(root);
     }
 
     static (string Version,HashSet<string> Files) ReadMarker(string root)

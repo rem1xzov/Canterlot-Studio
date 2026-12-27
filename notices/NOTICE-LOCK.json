@@ -1,0 +1,582 @@
+[
+  {
+    "package": "AngleSharp/1.8.2",
+    "docs": [
+      {
+        "file": "AngleSharp/1.8.2/upstream-LICENSE",
+        "source": "https://raw.githubusercontent.com/AngleSharp/AngleSharp/35b26db83557a6a74ce286907833e3b17806d9eb/LICENSE",
+        "sha256": "6da3ab781b570d2c45102e74b366c0be0eb758ed0205c3b23093d6ac2231d394"
+      }
+    ],
+    "source": "AngleSharp/AngleSharp",
+    "commit": "35b26db83557a6a74ce286907833e3b17806d9eb",
+    "license": "MIT",
+    "nupkgSha512": "NkN5xx2do8zcoQD7emixM3Bjf+qXe6N9z2JvUEPdzaPf8f3G9FRJxDJ/SFybIadlBf+huUBCUiJmWEcmQ4QsgA==",
+    "contentHash": "iRlkfBIhi+gTgTxBlYNT4PlmaiVEy7+qX3BmprAK4cYE1UjfSNFI4mEDyxC1qgtAKYg5rjGYgL3tJlzGF+Ukdg=="
+  },
+  {
+    "package": "BCrypt.Net-Next/4.2.0",
+    "docs": [
+      {
+        "file": "BCrypt.Net-Next/4.2.0/BCrypt-source-header-LICENSE.txt",
+        "source": "https://raw.githubusercontent.com/BcryptNet/bcrypt.net/1772bb7a552610cd5c66b79bc208a46ef07107be/src/BCrypt.Net/BCrypt.cs (initial license comment only)",
+        "sha256": "30a783d278599ce67a763e19a7f8502d11b12a0f383152d4e5818babe995330e"
+      },
+      {
+        "file": "BCrypt.Net-Next/4.2.0/jBCrypt-LICENSE.txt",
+        "source": "https://raw.githubusercontent.com/BcryptNet/bcrypt.net/1772bb7a552610cd5c66b79bc208a46ef07107be/assets/jBCrypt-0.4/LICENSE",
+        "sha256": "a85927641ed1c8b95a5cef79b127b2392d80e0aa9d8e2d6f3b7b7401c5396af9"
+      }
+    ],
+    "source": "BcryptNet/bcrypt.net",
+    "commit": "1772bb7a552610cd5c66b79bc208a46ef07107be",
+    "license": "MIT",
+    "nupkgSha512": "q9gIF5963KKQhR7oHS/UqDtoRcEQMxOY+nS95cf3uKdrcBcOytaRFeWeYG2VBwmzjHWJ/XLwFtldA5Ze+5DJBQ==",
+    "contentHash": "gwLD2KfCuwQesP17aVh4h6lpiMPEVt5Lbpndo0ej903hNUUTtyxt3ARdDjmuydBRTAUICc7OVKVbaOvc6SQYXA=="
+  },
+  {
+    "package": "ClosedXML.Parser/2.0.0",
+    "docs": [
+      {
+        "file": "ClosedXML.Parser/2.0.0/upstream-LICENSE.txt",
+        "source": "https://raw.githubusercontent.com/ClosedXML/ClosedXML.Parser/658973aeedc2fe289e0ccba2bb9959f67692ded5/LICENSE.txt",
+        "sha256": "7133dfd8c1167ffa77389859013ac5bf2d184639f5a291a00d33b0b7d7b84df3"
+      }
+    ],
+    "source": "ClosedXML/ClosedXML.Parser",
+    "commit": "658973aeedc2fe289e0ccba2bb9959f67692ded5",
+    "license": "MIT",
+    "nupkgSha512": "LBAYJzE/aJIb47GwrLcc2T1VkjBBGo+KG1SdL4vNiF2Qtl4JgNWV82p+20w2x0XWnSPEURyAJ8lP7089ayxhdQ==",
+    "contentHash": "ngTqjYreDYNytG1W5d3ewHsw0ukmmrgV7EKnS4/40rXoYZGt07jrBvo+N+GxT49rcageUMUiprV0jYT4nwVBHQ=="
+  },
+  {
+    "package": "ClosedXML/0.105.0",
+    "docs": [
+      {
+        "file": "ClosedXML/0.105.0/upstream-LICENSE",
+        "source": "https://raw.githubusercontent.com/ClosedXML/ClosedXML/d15f6690886801980c0d83b7eb1d1b5d2171ad31/LICENSE",
+        "sha256": "3071658fba9a054edce74e756314ba926fe3ffe5c6622f209d21a0c8f1d2a99e"
+      }
+    ],
+    "source": "ClosedXML/ClosedXML",
+    "commit": "d15f6690886801980c0d83b7eb1d1b5d2171ad31",
+    "license": "MIT",
+    "nupkgSha512": "2Vfj9uhbmNsChO94zlC7kncF6DpmngHvC29z7priX4QdWuYSvpbT59HkQh2UjcJIEJQC90tbdLhuk6KlKpFUDg==",
+    "contentHash": "U0hAdnYyPvF7TqHMFloxrS7pmozab79tFFF4c/bgPtqeelUs7ILpUd3r3c7C0a/DXsUZb3k1n4Pf7Q2LMyMQOg=="
+  },
+  {
+    "package": "DocumentFormat.OpenXml.Framework/3.3.0",
+    "docs": [
+      {
+        "file": "DocumentFormat.OpenXml.Framework/3.3.0/upstream-LICENSE",
+        "source": "https://raw.githubusercontent.com/dotnet/Open-XML-SDK/fcdd9e4fa5a3c1136ed87196683c60f340ac5f62/LICENSE",
+        "sha256": "ed03ba352313a4ba7019d5bed4bd3218ac17f3e44442a3bb1aaff54dcca9a2bc"
+      },
+      {
+        "file": "DocumentFormat.OpenXml.Framework/3.3.0/upstream-NOTICE",
+        "source": "https://raw.githubusercontent.com/dotnet/Open-XML-SDK/fcdd9e4fa5a3c1136ed87196683c60f340ac5f62/NOTICE",
+        "sha256": "17f127daf81a23e7835b735b91c7486fbc99538102942bf1bce8d73e63a65038"
+      }
+    ],
+    "source": "dotnet/Open-XML-SDK",
+    "commit": "fcdd9e4fa5a3c1136ed87196683c60f340ac5f62",
+    "license": "MIT",
+    "nupkgSha512": "yngzsSoeR1DQuv3/EtB7Ptpl2pwqrI/iHpvjd0SLRPckVwPtZOmMJeUL5RxOUNJxjvMHFe34LvdDPJM4t1k/nA==",
+    "contentHash": "R5CLzEoeyr7XDB7g3NTxRobcU19agaxVAhGZm+fZUShJGiU4bw8oUgnA2BNFepigJckfFMayOBMAbV3kDXNInA=="
+  },
+  {
+    "package": "DocumentFormat.OpenXml/3.3.0",
+    "docs": [
+      {
+        "file": "DocumentFormat.OpenXml/3.3.0/upstream-LICENSE",
+        "source": "https://raw.githubusercontent.com/dotnet/Open-XML-SDK/fcdd9e4fa5a3c1136ed87196683c60f340ac5f62/LICENSE",
+        "sha256": "ed03ba352313a4ba7019d5bed4bd3218ac17f3e44442a3bb1aaff54dcca9a2bc"
+      },
+      {
+        "file": "DocumentFormat.OpenXml/3.3.0/upstream-NOTICE",
+        "source": "https://raw.githubusercontent.com/dotnet/Open-XML-SDK/fcdd9e4fa5a3c1136ed87196683c60f340ac5f62/NOTICE",
+        "sha256": "17f127daf81a23e7835b735b91c7486fbc99538102942bf1bce8d73e63a65038"
+      }
+    ],
+    "source": "dotnet/Open-XML-SDK",
+    "commit": "fcdd9e4fa5a3c1136ed87196683c60f340ac5f62",
+    "license": "MIT",
+    "nupkgSha512": "5AaTgSxQH1UFrZvtkHy3iSOzElt1F3+nhcxfI8gcXuTG3/0BiMMskOTVvKWtn/bwr6g5ZPb9fM6fTHos04BH/Q==",
+    "contentHash": "JogRPJNiE6kKvbuCqVRX691pPWeGMqdQgjrUwRYkdpfkMmtElfqAgcRR73geYj7OtBeEpstldZXXzJw27LUI9w=="
+  },
+  {
+    "package": "ExcelNumberFormat/1.1.0",
+    "docs": [
+      {
+        "file": "ExcelNumberFormat/1.1.0/upstream-LICENSE",
+        "source": "https://raw.githubusercontent.com/andersnm/ExcelNumberFormat/v1.1.0/LICENSE",
+        "sha256": "6650b0063a39e7dced886e53c6dac66fcd909beb8b9abb868452c9b621fa2018"
+      }
+    ],
+    "source": "andersnm/ExcelNumberFormat",
+    "commit": "v1.1.0",
+    "license": "MIT",
+    "nupkgSha512": "BajQvJuPCs6Yw4hzIg18WU3GtbW3zYJwg8nWGPJaZ8bvxzhUb419oP2QhoQ+8Ef73Vo/dNvZvQAjs5RYAc3+hw==",
+    "contentHash": "R3BVHPs9O+RkExbZYTGT0+9HLbi8ZrNij1Yziyw6znd3J7P3uoIR07uwTLGOogtz1p6+0sna66eBoXu7tBiVQA=="
+  },
+  {
+    "package": "Microsoft.AspNetCore.Authentication.JwtBearer/9.0.12",
+    "docs": [
+      {
+        "file": "Microsoft.AspNetCore.Authentication.JwtBearer/9.0.12/THIRD-PARTY-NOTICES.TXT",
+        "source": "NuGet archive: Microsoft.AspNetCore.Authentication.JwtBearer/9.0.12",
+        "sha256": "307d014f65d8482314f1400ddeae7a0cbabb96c2207bcc77f6233cc10588e5d9"
+      },
+      {
+        "file": "Microsoft.AspNetCore.Authentication.JwtBearer/9.0.12/upstream-LICENSE.txt",
+        "source": "https://raw.githubusercontent.com/dotnet/aspnetcore/f736effe82a61eb6f5eba46e4173eae3b7d3dffd/LICENSE.txt",
+        "sha256": "cfc21f5e8bd655ae997eec916138b707b1d290b83272c02a95c9f821b8c87310"
+      }
+    ],
+    "source": "dotnet/aspnetcore",
+    "commit": "f736effe82a61eb6f5eba46e4173eae3b7d3dffd",
+    "license": "MIT",
+    "nupkgSha512": "g1MybsdHC6eHx452Ojjnw8QIHtwKtRfWb2KCzaj0nue1TDNFxQUw1Nw9sGy//8ixT97BLt9TYgR0u16rRjRF+w==",
+    "contentHash": "pSkOsbo6ndjkQn9qBatx7g/SXRdl97ai3Sm948IDavVsg2UqtR1gOx/t0R8O3Y+XJMsHU72gTNsVYWFdxxJMAg=="
+  },
+  {
+    "package": "Microsoft.AspNetCore.OpenApi/9.0.12",
+    "docs": [
+      {
+        "file": "Microsoft.AspNetCore.OpenApi/9.0.12/THIRD-PARTY-NOTICES.TXT",
+        "source": "NuGet archive: Microsoft.AspNetCore.OpenApi/9.0.12",
+        "sha256": "307d014f65d8482314f1400ddeae7a0cbabb96c2207bcc77f6233cc10588e5d9"
+      },
+      {
+        "file": "Microsoft.AspNetCore.OpenApi/9.0.12/upstream-LICENSE.txt",
+        "source": "https://raw.githubusercontent.com/dotnet/aspnetcore/f736effe82a61eb6f5eba46e4173eae3b7d3dffd/LICENSE.txt",
+        "sha256": "cfc21f5e8bd655ae997eec916138b707b1d290b83272c02a95c9f821b8c87310"
+      }
+    ],
+    "source": "dotnet/aspnetcore",
+    "commit": "f736effe82a61eb6f5eba46e4173eae3b7d3dffd",
+    "license": "MIT",
+    "nupkgSha512": "huRyU0WbAHebH0PQ33ig94FCdqyOjQqK9KmqpNDLOp0ubyhRebgLEeP7h3sTckJX8DlFmkOWE5Q65yPwfshsFQ==",
+    "contentHash": "1MESYhofLCDXPPxxj4fY+e1vqm4ZIMwrt6gbulGNY0fXiNPzhycdIrZJn0JXJmbppEWnkvJtoCPfrzyV1DIpew=="
+  },
+  {
+    "package": "Microsoft.Bcl.AsyncInterfaces/6.0.0",
+    "docs": [
+      {
+        "file": "Microsoft.Bcl.AsyncInterfaces/6.0.0/LICENSE.TXT",
+        "source": "NuGet archive: Microsoft.Bcl.AsyncInterfaces/6.0.0",
+        "sha256": "d7a68596ab69b06f51ca278a6545148e4269a9381c26d597c13df5d88e08cf5b"
+      },
+      {
+        "file": "Microsoft.Bcl.AsyncInterfaces/6.0.0/THIRD-PARTY-NOTICES.TXT",
+        "source": "NuGet archive: Microsoft.Bcl.AsyncInterfaces/6.0.0",
+        "sha256": "a6344bfb229bc08d1071cec400eea216e307439f961c5943ec1b56d2245acb95"
+      }
+    ],
+    "source": "dotnet/runtime",
+    "commit": "4822e3c3aa77eb82b2fb33c9321f923cf11ddde6",
+    "license": "MIT",
+    "nupkgSha512": "IhoFoMkQ96h7Yg2PODHtOStOuV0RK+4nTTXycAmtKiZEXenXzSNf5vtKA/JVCHS9o7493dlu2vnAhSqcI9ewmQ==",
+    "contentHash": "UcSjPsst+DfAdJGVDsu346FX0ci0ah+lw3WRtn18NUwEqRt70HaOQ7lI72vy3+1LxtqI3T5GWwV39rQSrCzAeg=="
+  },
+  {
+    "package": "Microsoft.EntityFrameworkCore.Abstractions/9.0.1",
+    "docs": [
+      {
+        "file": "Microsoft.EntityFrameworkCore.Abstractions/9.0.1/upstream-LICENSE.txt",
+        "source": "https://raw.githubusercontent.com/dotnet/efcore/480480b57cd6e43fe5cab1b552ac0ef917bf3fe8/LICENSE.txt",
+        "sha256": "ae48df11a335dc1a615f4f938b69cba73bcf4485c4f97af49b38efb0f216353b"
+      }
+    ],
+    "source": "dotnet/efcore",
+    "commit": "480480b57cd6e43fe5cab1b552ac0ef917bf3fe8",
+    "license": "MIT",
+    "nupkgSha512": "pGU9oEC4CVYkzyb2xWgEfiLXsQ+GHhTrx2KYJuzrGf9vahOQ0K1OCPFVaLs+BTCmkGsbkYzWe68Xu3rAYsp+nw==",
+    "contentHash": "qy+taGVLUs82zeWfc32hgGL8Z02ZqAneYvqZiiXbxF4g4PBUcPRuxHM9K20USmpeJbn4/fz40GkCbyyCy5ojOA=="
+  },
+  {
+    "package": "Microsoft.EntityFrameworkCore.Relational/9.0.0",
+    "docs": [
+      {
+        "file": "Microsoft.EntityFrameworkCore.Relational/9.0.0/upstream-LICENSE.txt",
+        "source": "https://raw.githubusercontent.com/dotnet/efcore/645f3131a5b0a4bf677201cf22773990a5316c89/LICENSE.txt",
+        "sha256": "ae48df11a335dc1a615f4f938b69cba73bcf4485c4f97af49b38efb0f216353b"
+      }
+    ],
+    "source": "dotnet/efcore",
+    "commit": "645f3131a5b0a4bf677201cf22773990a5316c89",
+    "license": "MIT",
+    "nupkgSha512": "q3oK2ToO0ZTgqB+DqDrXASwiOGgW9CrTsdMHQIuQU67up20SURfS9QjAAz7sAZUjCdiukn0BrMXZhAe0LxN1cQ==",
+    "contentHash": "j+msw6fWgAE9M3Q/5B9Uhv7pdAdAQUvFPJAiBJmoy+OXvehVbfbCE8ftMAa51Uo2ZeiqVnHShhnv4Y4UJJmUzA=="
+  },
+  {
+    "package": "Microsoft.EntityFrameworkCore/9.0.1",
+    "docs": [
+      {
+        "file": "Microsoft.EntityFrameworkCore/9.0.1/upstream-LICENSE.txt",
+        "source": "https://raw.githubusercontent.com/dotnet/efcore/480480b57cd6e43fe5cab1b552ac0ef917bf3fe8/LICENSE.txt",
+        "sha256": "ae48df11a335dc1a615f4f938b69cba73bcf4485c4f97af49b38efb0f216353b"
+      }
+    ],
+    "source": "dotnet/efcore",
+    "commit": "480480b57cd6e43fe5cab1b552ac0ef917bf3fe8",
+    "license": "MIT",
+    "nupkgSha512": "lG1Szdi+2udFL7thOmMp7buCUGEAbyL1M4DoL4paKhOKBdEUchBa76HkflK/ZiT5k5ayxnOt5MypQe93Wkcm3Q==",
+    "contentHash": "E25w4XugXNykTr5Y/sLDGaQ4lf67n9aXVPvsdGsIZjtuLmbvb9AoYP8D50CDejY8Ro4D9GK2kNHz5lWHqSK+wg=="
+  },
+  {
+    "package": "Microsoft.IdentityModel.Abstractions/8.0.1",
+    "docs": [
+      {
+        "file": "Microsoft.IdentityModel.Abstractions/8.0.1/upstream-LICENSE.txt",
+        "source": "https://raw.githubusercontent.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet/e67b25be77532af9ba405670b34b4d263d505fde/LICENSE.txt",
+        "sha256": "cba03f5387b05405e56b688376421acae396136af4b5116738dc6e5160f87ddd"
+      }
+    ],
+    "source": "AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet",
+    "commit": "e67b25be77532af9ba405670b34b4d263d505fde",
+    "license": "MIT",
+    "nupkgSha512": "hIHlPMovpiEER5d1nxmijyALeUllH/GdCdWNKsqi/iu4NBrpCTjG3w08MH8JTqkT2NOoxDyl45TWST/KuIItaw==",
+    "contentHash": "OtlIWcyX01olfdevPKZdIPfBEvbcioDyBiE/Z2lHsopsMD7twcKtlN9kMevHmI5IIPhFpfwCIiR6qHQz1WHUIw=="
+  },
+  {
+    "package": "Microsoft.IdentityModel.JsonWebTokens/8.0.1",
+    "docs": [
+      {
+        "file": "Microsoft.IdentityModel.JsonWebTokens/8.0.1/upstream-LICENSE.txt",
+        "source": "https://raw.githubusercontent.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet/e67b25be77532af9ba405670b34b4d263d505fde/LICENSE.txt",
+        "sha256": "cba03f5387b05405e56b688376421acae396136af4b5116738dc6e5160f87ddd"
+      }
+    ],
+    "source": "AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet",
+    "commit": "e67b25be77532af9ba405670b34b4d263d505fde",
+    "license": "MIT",
+    "nupkgSha512": "MAQtIvKGXu4t5zV8S7U8xMl1g92fpevettmjgwuzp04YDP1UKHPIZv4e8x+vPEXZrj/covl5QXaLjJBsGWG0UQ==",
+    "contentHash": "s6++gF9x0rQApQzOBbSyp4jUaAlwm+DroKfL8gdOHxs83k8SJfUXhuc46rDB3rNXBQ1MVRxqKUrqFhO/M0E97g=="
+  },
+  {
+    "package": "Microsoft.IdentityModel.Logging/8.0.1",
+    "docs": [
+      {
+        "file": "Microsoft.IdentityModel.Logging/8.0.1/upstream-LICENSE.txt",
+        "source": "https://raw.githubusercontent.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet/e67b25be77532af9ba405670b34b4d263d505fde/LICENSE.txt",
+        "sha256": "cba03f5387b05405e56b688376421acae396136af4b5116738dc6e5160f87ddd"
+      }
+    ],
+    "source": "AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet",
+    "commit": "e67b25be77532af9ba405670b34b4d263d505fde",
+    "license": "MIT",
+    "nupkgSha512": "rX3loE3R01O3lb9ZXIVCTW0S2wfJ3zWr9/7cXSmfrkPRJJo7V1X1EZSaQwIGKrKvIKiBsZpMrICnVnXcQzn7uQ==",
+    "contentHash": "UCPF2exZqBXe7v/6sGNiM6zCQOUXXQ9+v5VTb9gPB8ZSUPnX53BxlN78v2jsbIvK9Dq4GovQxo23x8JgWvm/Qg=="
+  },
+  {
+    "package": "Microsoft.IdentityModel.Protocols.OpenIdConnect/8.0.1",
+    "docs": [
+      {
+        "file": "Microsoft.IdentityModel.Protocols.OpenIdConnect/8.0.1/upstream-LICENSE.txt",
+        "source": "https://raw.githubusercontent.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet/e67b25be77532af9ba405670b34b4d263d505fde/LICENSE.txt",
+        "sha256": "cba03f5387b05405e56b688376421acae396136af4b5116738dc6e5160f87ddd"
+      }
+    ],
+    "source": "AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet",
+    "commit": "e67b25be77532af9ba405670b34b4d263d505fde",
+    "license": "MIT",
+    "nupkgSha512": "jfv6+mXZLpvf7pvV4cLd7ngyt8Fnu3nXqdcmkDEmqwXuAxM5zTy4Msmm+OWgkPkpo/bG8Rsczdro+FDK3M063Q==",
+    "contentHash": "AQDbfpL+yzuuGhO/mQhKNsp44pm5Jv8/BI4KiFXR7beVGZoSH35zMV3PrmcfvSTsyI6qrcR898NzUauD6SRigg=="
+  },
+  {
+    "package": "Microsoft.IdentityModel.Protocols/8.0.1",
+    "docs": [
+      {
+        "file": "Microsoft.IdentityModel.Protocols/8.0.1/upstream-LICENSE.txt",
+        "source": "https://raw.githubusercontent.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet/e67b25be77532af9ba405670b34b4d263d505fde/LICENSE.txt",
+        "sha256": "cba03f5387b05405e56b688376421acae396136af4b5116738dc6e5160f87ddd"
+      }
+    ],
+    "source": "AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet",
+    "commit": "e67b25be77532af9ba405670b34b4d263d505fde",
+    "license": "MIT",
+    "nupkgSha512": "c/xsjC/mX5mG73JaWMLXmQWLITl+1NpnqqKVlVo1k2xDaUVL6ZzAWV9J0itPG9BLJQ6/D5/fWPcjm5lTqXBcDQ==",
+    "contentHash": "uA2vpKqU3I2mBBEaeJAWPTjT9v1TZrGWKdgK6G5qJd03CLx83kdiqO9cmiK8/n1erkHzFBwU/RphP83aAe3i3g=="
+  },
+  {
+    "package": "Microsoft.IdentityModel.Tokens/8.0.1",
+    "docs": [
+      {
+        "file": "Microsoft.IdentityModel.Tokens/8.0.1/upstream-LICENSE.txt",
+        "source": "https://raw.githubusercontent.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet/e67b25be77532af9ba405670b34b4d263d505fde/LICENSE.txt",
+        "sha256": "cba03f5387b05405e56b688376421acae396136af4b5116738dc6e5160f87ddd"
+      }
+    ],
+    "source": "AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet",
+    "commit": "e67b25be77532af9ba405670b34b4d263d505fde",
+    "license": "MIT",
+    "nupkgSha512": "RfhZ4pocOrM8WIgtWpvwS+HnTXicSm+pITWFqUwcMCRwCpyTN0BurUOtOy0Mqk3JIQWdsG2nc6is0TAXPtxgHg==",
+    "contentHash": "kDimB6Dkd3nkW2oZPDkMkVHfQt3IDqO5gL0oa8WVy3OP4uE8Ij+8TXnqg9TOd9ufjsY3IDiGz7pCUbnfL18tjg=="
+  },
+  {
+    "package": "Microsoft.NETCore.App.Host.win-x64/10.0.16",
+    "docs": [
+      {
+        "file": "Microsoft.NETCore.App.Host.win-x64/10.0.16/LICENSE.TXT",
+        "source": "NuGet archive: Microsoft.NETCore.App.Host.win-x64/10.0.16",
+        "sha256": "d7a68596ab69b06f51ca278a6545148e4269a9381c26d597c13df5d88e08cf5b"
+      },
+      {
+        "file": "Microsoft.NETCore.App.Host.win-x64/10.0.16/THIRD-PARTY-NOTICES.TXT",
+        "source": "NuGet archive: Microsoft.NETCore.App.Host.win-x64/10.0.16",
+        "sha256": "30223b42688d7bd349b4dcf0008ee14b4f2364a6a7fc504ee2e4276f873c7e20"
+      }
+    ],
+    "source": "dotnet/dotnet",
+    "commit": "70751fcf866e05a69b085a8d9e233b5da81aef80",
+    "license": "MIT",
+    "nupkgSha512": "FA8DSWVEJ9Skq8/aHvJjddf8/yeOthgNK0EO82vMq+y9vr7hlLAD8ZA3Nw6IQU0kyWF2aLfo2yt9eZL/U3IvZA==",
+    "contentHash": "F69vWEYXVdU9Lt308G6Vdkq41k6epoOozP1UPlLNFVNmgIKxg4MkkdSNDfY7sWSGZeCQbtwzJbDnGKLUe6JDHw=="
+  },
+  {
+    "package": "Microsoft.OpenApi/1.6.17",
+    "docs": [
+      {
+        "file": "Microsoft.OpenApi/1.6.17/upstream-LICENSE",
+        "source": "https://raw.githubusercontent.com/Microsoft/OpenAPI.NET/ccd4a43fc951448ebc2ea1be8072724e53598239/LICENSE",
+        "sha256": "5d177f23ecfeb0ea8e050b6a5a16355e1ae9a0b286436ca8f83ed08b3795be6b"
+      }
+    ],
+    "source": "Microsoft/OpenAPI.NET",
+    "commit": "ccd4a43fc951448ebc2ea1be8072724e53598239",
+    "license": "MIT",
+    "nupkgSha512": "uhtL442Z1V6XS4MdoBDNTlMyPkf4Mo2+kSI2ynJ3ReSt+LZo7KEuaXSlbA1WMl6WImHrzrKhCZUSiyHHIhAb0g==",
+    "contentHash": "Le+kehlmrlQfuDFUt1zZ2dVwrhFQtKREdKBo+rexOwaCoYP0/qpgT9tLxCsZjsgR5Itk1UKPcbgO+FyaNid/bA=="
+  },
+  {
+    "package": "Microsoft.Playwright/1.62.0",
+    "docs": [
+      {
+        "file": "Microsoft.Playwright/1.62.0/upstream-LICENSE",
+        "source": "https://raw.githubusercontent.com/microsoft/playwright-dotnet/1920af3d88ddf85caef69e94b2692c17e072f4bd/LICENSE",
+        "sha256": "90c5aaa037aa3bbe7393829dc7a96a32aee037d525cd71d50f45e12bd9356f80"
+      }
+    ],
+    "source": "microsoft/playwright-dotnet",
+    "commit": "1920af3d88ddf85caef69e94b2692c17e072f4bd",
+    "license": "MIT",
+    "nupkgSha512": "6pbXcRhJ5hdKTjcdgvBpjK9vL+4xSuhG84GQBH24R6QM1dPp10/yp6HzjKBLm0LZ7Zjo6lnkOBY7XjzdGoRCYQ==",
+    "contentHash": "cos6dmHPcMpS6bXw2WEgoXb8KXwMhs3c5L0P/cUf2rdUpjVA3g3u+KiSpVp2VCzsXymRpy2tFHqm+Wnz7s5VhQ=="
+  },
+  {
+    "package": "Npgsql.EntityFrameworkCore.PostgreSQL/9.0.1",
+    "docs": [
+      {
+        "file": "Npgsql.EntityFrameworkCore.PostgreSQL/9.0.1/upstream-LICENSE",
+        "source": "https://raw.githubusercontent.com/npgsql/efcore.pg/2e9a27fa9e7c2988a39d98c9b89cafdcf5ccf42b/LICENSE",
+        "sha256": "bc2fdab8551ca4022196dbbd3dc582ca65211209196a3459b1bab60cb71a9979"
+      }
+    ],
+    "source": "npgsql/efcore.pg",
+    "commit": "2e9a27fa9e7c2988a39d98c9b89cafdcf5ccf42b",
+    "license": "PostgreSQL",
+    "nupkgSha512": "Q27iQ+0dFd1QgDIPaRpD1FX+tg6pbUtZK0Wkjf4vQr/T1ryb3/hspmzv2c89kNe8NE1ZYlRJ4D6+1MywyvdeXg==",
+    "contentHash": "nN9Tjg73Edr4oBhNkBsfHBduNUlDFty1gIX0Ztp0np82ElSCiEcwRuN11Kv4kx2H9VDQaEeMwWAIym5aVsgVyg=="
+  },
+  {
+    "package": "Npgsql/9.0.1",
+    "docs": [
+      {
+        "file": "Npgsql/9.0.1/upstream-LICENSE",
+        "source": "https://raw.githubusercontent.com/npgsql/npgsql/7fa93656c0ef21e7e5977398a672c38a16851a0f/LICENSE",
+        "sha256": "0e027c13e389ffca97a3ad4053372b747c062d33345c9915ecb060e33ee90643"
+      }
+    ],
+    "source": "npgsql/npgsql",
+    "commit": "7fa93656c0ef21e7e5977398a672c38a16851a0f",
+    "license": "PostgreSQL",
+    "nupkgSha512": "K5LdejndAQ0CcR0l94uo/FLSNhnA0grWpgwZ9DfJgoNdl4rTDHPstb/XWfAbyraDAaXJftc3UNdQUob5x2IabQ==",
+    "contentHash": "aZrXuBUUjRnvjoS4Lq0ZPYe3pnzAfK7TroGNGVpo4FCMBW1ypD/XfTTYjXpeRI8xcX5Otiv535Dy2jQWi98oeA=="
+  },
+  {
+    "package": "Octokit/13.0.1",
+    "docs": [
+      {
+        "file": "Octokit/13.0.1/upstream-LICENSE.txt",
+        "source": "https://raw.githubusercontent.com/octokit/octokit.net/6bb0408582dd3ce51c0eedb8a14b8b5a386a6e60/LICENSE.txt",
+        "sha256": "b48207bd936d2cbf05bd53be73c2d8f6d809d952c5170470492c68d11d796fb3"
+      }
+    ],
+    "source": "octokit/octokit.net",
+    "commit": "6bb0408582dd3ce51c0eedb8a14b8b5a386a6e60",
+    "license": "MIT",
+    "nupkgSha512": "rlXRGBeejJi1rEXY7758CRkriwqbcGENXy7q0SP8E/ShLfP8P18vJHfqxDcMGzXP9kbx9Wgbu5lFnUh8+X/xaQ==",
+    "contentHash": "tjXTa2FXzbd3n17VWpi8UXe05EIJqHcWJW8C2kukftIve00duWiZL8x4i1vlZQ0zQ4RbRANbRc7J5K7Co/1spQ=="
+  },
+  {
+    "package": "PdfPig/0.1.9",
+    "docs": [
+      {
+        "file": "PdfPig/0.1.9/upstream-NOTICES.txt",
+        "source": "https://raw.githubusercontent.com/UglyToad/PdfPig/eb9a191e0d6beb27d67b89912473d9733cbb2f27/NOTICES.txt",
+        "sha256": "d7a07a105f64d9240ed40a8ebe0c45658616c1660bf9fd8a36e2dbf3165f6e92"
+      },
+      {
+        "file": "PdfPig/0.1.9/upstream-LICENSE",
+        "source": "https://raw.githubusercontent.com/UglyToad/PdfPig/eb9a191e0d6beb27d67b89912473d9733cbb2f27/LICENSE",
+        "sha256": "4c510e162f896ea43b4b1cf1b743641d7c756f1004d0e5eaf0615b28b7ded409"
+      }
+    ],
+    "source": "UglyToad/PdfPig",
+    "commit": "eb9a191e0d6beb27d67b89912473d9733cbb2f27",
+    "license": "Apache-2.0",
+    "nupkgSha512": "NpD3a8NC/OpUXxRcOhPI20p6+dJ1FwW0sdhz8o3dT22IVbe5WWOSIh6IYaTlMApTbpP+sqwb7vykgh7vtsPl4A==",
+    "contentHash": "VU27oq5O0rpD+zWiD639xXkSHtsNXqbPpYV0pzYg9VPhDibH1cq1i67f9DuW2WnzDVEti0HipLcZxDhdayIzGg=="
+  },
+  {
+    "package": "RBush.Signed/4.0.0",
+    "docs": [
+      {
+        "file": "RBush.Signed/4.0.0/upstream-LICENSE",
+        "source": "https://raw.githubusercontent.com/viceroypenguin/RBush/b8690322abac35d835baa2fdca4a3918ed77a910/LICENSE",
+        "sha256": "f6bfae3ff6477fbca0c850f115da170516b1c633a98619ea5dcc6720dcdcb288"
+      }
+    ],
+    "source": "viceroypenguin/RBush",
+    "commit": "b8690322abac35d835baa2fdca4a3918ed77a910",
+    "license": "MIT",
+    "nupkgSha512": "kTqu11CyWUFO3QavGbwSEI6JbDb0NoBtEmufh7/a0TjDUwLuaWMAqAjD++mo94oaRIykrOW/rcEC2rpJPcwakg==",
+    "contentHash": "aP5KQxL5RnFNGW1f0euYVBfCatkLw5iEzMRJcXKq8LWWP4Cp3+qoSq1tDDL2vvJ2rM0ychmVMa2VaEKLS6uX4w=="
+  },
+  {
+    "package": "SixLabors.Fonts/1.0.0",
+    "docs": [
+      {
+        "file": "SixLabors.Fonts/1.0.0/upstream-LICENSE",
+        "source": "https://raw.githubusercontent.com/SixLabors/Fonts/32bef42997adb10268369ca149777f00e4241ce9/LICENSE",
+        "sha256": "f38dc2765451fd2b19d7e0f47ed655f3a1cb889b28341ea6266efd75d8425a6f"
+      }
+    ],
+    "source": "SixLabors/Fonts",
+    "commit": "32bef42997adb10268369ca149777f00e4241ce9",
+    "license": "Apache-2.0",
+    "nupkgSha512": "y9lgwbuRveayAGi0smm8ehFxC7CXWIThV+8svd2mqa3lpsRCMuASA7SaCf7GafctrAG68S/lB/f7tY3tiuYTsg==",
+    "contentHash": "LFQsCZlV0xlUyXAOMUo5kkSl+8zAQXXbbdwWchtk0B4o7zotZhQsQOcJUELGHdfPfm/xDAsz6hONAuV25bJaAg=="
+  },
+  {
+    "package": "Swashbuckle.AspNetCore.Swagger/6.6.2",
+    "docs": [
+      {
+        "file": "Swashbuckle.AspNetCore.Swagger/6.6.2/upstream-LICENSE",
+        "source": "https://raw.githubusercontent.com/domaindrivendev/Swashbuckle.AspNetCore/fe87e6d4ce56cda59474763067b929d4d92fd146/LICENSE",
+        "sha256": "c87a9ab2520595bc7c31343b5250e8f3779a65c6051612118b0accd200f24d07"
+      }
+    ],
+    "source": "domaindrivendev/Swashbuckle.AspNetCore",
+    "commit": "fe87e6d4ce56cda59474763067b929d4d92fd146",
+    "license": "MIT",
+    "nupkgSha512": "JtgH8VjD8yGv2ifZhM6O1hDWgRCaledlu9ZtHxS2bCoBUd/7THwym5MX6ivih1bbkvOlFCdRpp2YE+6d3f5jFg==",
+    "contentHash": "ovgPTSYX83UrQUWiS5vzDcJ8TEX1MAxBgDFMK45rC24MorHEPQlZAHlaXj/yth4Zf6xcktpUgTEBvffRQVwDKA=="
+  },
+  {
+    "package": "Swashbuckle.AspNetCore.SwaggerGen/6.6.2",
+    "docs": [
+      {
+        "file": "Swashbuckle.AspNetCore.SwaggerGen/6.6.2/upstream-LICENSE",
+        "source": "https://raw.githubusercontent.com/domaindrivendev/Swashbuckle.AspNetCore/fe87e6d4ce56cda59474763067b929d4d92fd146/LICENSE",
+        "sha256": "c87a9ab2520595bc7c31343b5250e8f3779a65c6051612118b0accd200f24d07"
+      }
+    ],
+    "source": "domaindrivendev/Swashbuckle.AspNetCore",
+    "commit": "fe87e6d4ce56cda59474763067b929d4d92fd146",
+    "license": "MIT",
+    "nupkgSha512": "8JR3bhQUYk2EFzUrxAiZXx/XULrHssd9CYQyzoRTRSIpT6JrjSEkOAagIfKfeYSNRs8xqCGzYF+E7VoiSz/ivw==",
+    "contentHash": "zv4ikn4AT1VYuOsDCpktLq4QDq08e7Utzbir86M5/ZkRaLXbCPF11E1/vTmOiDzRTl0zTZINQU2qLKwTcHgfrA=="
+  },
+  {
+    "package": "Swashbuckle.AspNetCore.SwaggerUI/6.6.2",
+    "docs": [
+      {
+        "file": "Swashbuckle.AspNetCore.SwaggerUI/6.6.2/upstream-LICENSE",
+        "source": "https://raw.githubusercontent.com/domaindrivendev/Swashbuckle.AspNetCore/fe87e6d4ce56cda59474763067b929d4d92fd146/LICENSE",
+        "sha256": "c87a9ab2520595bc7c31343b5250e8f3779a65c6051612118b0accd200f24d07"
+      },
+      {
+        "file": "Swashbuckle.AspNetCore.SwaggerUI/6.6.2/Swashbuckle.AspNetCore.SwaggerUI.node_modules.swagger_ui_dist.LICENSE",
+        "source": "Embedded managed resource in exact shipped Swashbuckle.AspNetCore.SwaggerUI.dll",
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+      },
+      {
+        "file": "Swashbuckle.AspNetCore.SwaggerUI/6.6.2/Swashbuckle.AspNetCore.SwaggerUI.node_modules.swagger_ui_dist.NOTICE",
+        "source": "Embedded managed resource in exact shipped Swashbuckle.AspNetCore.SwaggerUI.dll",
+        "sha256": "0d20d1adef18aee3f40dd258172155521ce702ac445cb5f7b7d60ed32dad2fb2"
+      }
+    ],
+    "source": "domaindrivendev/Swashbuckle.AspNetCore",
+    "commit": "fe87e6d4ce56cda59474763067b929d4d92fd146",
+    "license": "MIT",
+    "nupkgSha512": "77oqKHult9fmzTvjoGqVU0E/lnmk1ybTo56Pax0BRR3vF0WCsWJMtJeATqwOnAwgMmG8EK6ss1GUHc+vLO4NjQ==",
+    "contentHash": "mBBb+/8Hm2Q3Wygag+hu2jj69tZW5psuv0vMRXY07Wy+Rrj40vRP8ZTbKBhs91r45/HXT4aY4z0iSBYx1h6JvA=="
+  },
+  {
+    "package": "Swashbuckle.AspNetCore/6.6.2",
+    "docs": [
+      {
+        "file": "Swashbuckle.AspNetCore/6.6.2/upstream-LICENSE",
+        "source": "https://raw.githubusercontent.com/domaindrivendev/Swashbuckle.AspNetCore/fe87e6d4ce56cda59474763067b929d4d92fd146/LICENSE",
+        "sha256": "c87a9ab2520595bc7c31343b5250e8f3779a65c6051612118b0accd200f24d07"
+      }
+    ],
+    "source": "domaindrivendev/Swashbuckle.AspNetCore",
+    "commit": "fe87e6d4ce56cda59474763067b929d4d92fd146",
+    "license": "MIT",
+    "nupkgSha512": "DNMgQDA4Ycxkifwai0CODlot7W+Qnow/XA/I2m3OLMJp6Zate/P8KAIXdzrJ4LLuShd5xCwgyfdzcp6MKR4Sqw==",
+    "contentHash": "+NB4UYVYN6AhDSjW0IJAd1AGD8V33gemFNLPaxKTtPkHB+HaKAKf9MGAEUPivEWvqeQfcKIw8lJaHq6LHljRuw=="
+  },
+  {
+    "package": "System.IdentityModel.Tokens.Jwt/8.0.1",
+    "docs": [
+      {
+        "file": "System.IdentityModel.Tokens.Jwt/8.0.1/upstream-LICENSE.txt",
+        "source": "https://raw.githubusercontent.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet/e67b25be77532af9ba405670b34b4d263d505fde/LICENSE.txt",
+        "sha256": "cba03f5387b05405e56b688376421acae396136af4b5116738dc6e5160f87ddd"
+      }
+    ],
+    "source": "AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet",
+    "commit": "e67b25be77532af9ba405670b34b4d263d505fde",
+    "license": "MIT",
+    "nupkgSha512": "drAUGhUi2/DyD4YUlV5u1+KNaRa0ycSLb5rlSnbgjuAnZzAme2G+++M9W+VNijwpCW/GpYhiuhf+vqQY+93ryQ==",
+    "contentHash": "GJw3bYkWpOgvN3tJo5X4lYUeIFA2HD293FPUhKmp7qxS+g5ywAb34Dnd3cDAFLkcMohy5XTpoaZ4uAHuw0uSPQ=="
+  },
+  {
+    "package": "System.IO.Packaging/8.0.1",
+    "docs": [
+      {
+        "file": "System.IO.Packaging/8.0.1/LICENSE.TXT",
+        "source": "NuGet archive: System.IO.Packaging/8.0.1",
+        "sha256": "d7a68596ab69b06f51ca278a6545148e4269a9381c26d597c13df5d88e08cf5b"
+      },
+      {
+        "file": "System.IO.Packaging/8.0.1/THIRD-PARTY-NOTICES.TXT",
+        "source": "NuGet archive: System.IO.Packaging/8.0.1",
+        "sha256": "b60b2912da28eaa6518593c9e2efb5334ee062d3c42e80d8fdfa806b3dc52977"
+      }
+    ],
+    "source": "dotnet/runtime",
+    "commit": "81cabf2857a01351e5ab578947c7403a5b128ad1",
+    "license": "MIT",
+    "nupkgSha512": "VZkg6d4ZWOvNQeEwWHxlWxTkU7Ezwy0PWlss31gxLAcOwx8iXn4NwbSY7ikaw5VK+8Vgi9GYwKFn4N3aOjN/Kg==",
+    "contentHash": "KYkIOAvPexQOLDxPO2g0BVoWInnQhPpkFzRqvNrNrMhVT6kqhVr0zEb6KCHlptLFukxnZrjuMVAnxK7pOGUYrw=="
+  },
+  {
+    "package": "Whisper.net/1.8.1",
+    "docs": [
+      {
+        "file": "Whisper.net/1.8.1/LICENSE",
+        "source": "NuGet archive: Whisper.net/1.8.1",
+        "sha256": "d9ca846bbb028d80a87027b886dc7db63ba22dfc6a5e17c4aace03f62ab644ec"
+      }
+    ],
+    "source": "sandrohanea/whisper.net",
+    "commit": "b36b61db21ed682c19ae96102318f6c815b00d2d",
+    "license": "LICENSE",
+    "nupkgSha512": "7mpHOW4dDmUT2yNund5BNUtphpUZDHEBBZTyTzbxSUWHcI/kICSg7BAng/epiqVIeMLln6rZxkoqZ72CJAii6A==",
+    "contentHash": "NOcPlajorIQ5bIaf21PESirTvhCSb/T4qbUZreoU31jOu2W6kGJRgy+1f/M7PK/atcWXLF5FsXIj2lHi5sym1w=="
+  }
+]

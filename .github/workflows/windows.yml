@@ -1,5 +1,15 @@
 name: Native Canterlot Studio and pinned Conexy
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+    branches: [main, 'release/v0.2.0']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish tested stable v0.2.0 release from main (explicit owner request)
+        type: boolean
+        default: false
+        required: true
 permissions:
   contents: read
 jobs:
@@ -15,7 +25,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '9.0.321'
+          dotnet-version: '10.0.405'
       - name: Build private Windows x64 package from exact source
         shell: pwsh
         run: ./build.ps1 -Fetch
@@ -29,26 +39,90 @@ jobs:
           dotnet run --project native/Canterlot.Web.Tests -c Release
           dotnet run --project native/Canterlot.Update.Tests -c Release
       - name: Independently exercise pinned upstream harness
+        env:
+          DOTNET_ROLL_FORWARD: Major
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
           dotnet build ../ConexyAI-pinned/ConexyAI.Tests/ConexyAI.Tests.csproj -c Release -m:1 -p:PlaywrightPlatform=none
-          dotnet ../ConexyAI-pinned/ConexyAI.Tests/bin/Release/net9.0/ConexyAI.Tests.dll harness
+          dotnet --fx-version 10.0.16 ../ConexyAI-pinned/ConexyAI.Tests/bin/Release/net9.0/ConexyAI.Tests.dll harness
+      - name: Validate exact release archive and unpack it for native tests
+        shell: pwsh
+        run: |
+          ./ci/verify-release-package.ps1 -Archive artifacts/private/Canterlot-Studio-0.2.0-win-x64.zip -HashFile artifacts/private/Canterlot-Studio-0.2.0-win-x64.zip.sha256 -Version 0.2.0
+          [IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path artifacts/private/Canterlot-Studio-0.2.0-win-x64.zip).Path,(Join-Path $PWD "artifacts/private/tested"))
       - name: Exercise packaged core via synthetic loopback provider
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          $hostExe = (Resolve-Path -LiteralPath artifacts/private/package/core-host/Harmony.ConexyHost.exe).Path
+          $hostExe = (Resolve-Path -LiteralPath artifacts/private/tested/core-host/Harmony.ConexyHost.exe).Path
           dotnet build ci/acceptance/CoreSmoke/CoreSmoke.csproj -c Release
-          $smoke = (Resolve-Path -LiteralPath ci/acceptance/CoreSmoke/bin/Release/net9.0/CoreSmoke.dll).Path
+          $smoke = (Resolve-Path -LiteralPath ci/acceptance/CoreSmoke/bin/Release/net10.0/CoreSmoke.dll).Path
           dotnet $smoke wire $hostExe
       - name: Launch native WPF product and observe a real file read in chat
         shell: powershell
         run: |
-          .\ci\acceptance\WindowsUI.ps1 -Package (Resolve-Path artifacts/private/package) -ProviderDll (Resolve-Path ci/acceptance/CoreSmoke/bin/Release/net9.0/CoreSmoke.dll)
+          .\ci\acceptance\WindowsUI.ps1 -Package (Resolve-Path artifacts/private/tested) -ProviderDll (Resolve-Path ci/acceptance/CoreSmoke/bin/Release/net10.0/CoreSmoke.dll)
       - name: Exercise Windows update, relaunch and cleanup with an offline test package
         shell: pwsh
         run: ./native/Canterlot.Update.SmokeApp/WindowsSwap.ps1
-      # No public downloads, uploaded binaries or deployment credentials.
+      - name: Retain the passed exact public release candidate
+        if: github.repository == 'rem1xzov/Canterlot-Studio' && ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish == true) || (github.event_name == 'push' && github.ref == 'refs/heads/release/v0.2.0' && !github.event.deleted))
+        uses: actions/upload-artifact@v4
+        with:
+          name: canterlot-tested-package-0.2.0
+          path: |
+            artifacts/private/Canterlot-Studio-0.2.0-win-x64.zip
+            artifacts/private/Canterlot-Studio-0.2.0-win-x64.zip.sha256
+          retention-days: 1
+          if-no-files-found: error
+  release:
+    if: github.repository == 'rem1xzov/Canterlot-Studio' && ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish == true) || (github.event_name == 'push' && github.ref == 'refs/heads/release/v0.2.0' && !github.event.deleted))
+    needs: verify
+    runs-on: ubuntu-latest
+    concurrency:
+      group: canterlot-v0.2.0-release
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: canterlot-tested-package-0.2.0
+          path: release
+      - name: Publish only the validated tested ZIP as stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$true
+          $tag='v0.2.0'
+          $archive='release/Canterlot-Studio-0.2.0-win-x64.zip'
+          $hash="$archive.sha256"
+          ./ci/verify-release-package.ps1 -Archive $archive -HashFile $hash -Version 0.2.0
+          $expected=(Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          $tags=gh api "repos/$env:GITHUB_REPOSITORY/git/matching-refs/tags/$tag"|ConvertFrom-Json
+          if($tags|Where-Object {$_.ref -ceq "refs/tags/$tag"}) {throw "Release tag already exists; inspect it manually."}
+          $branch=gh api "repos/$env:GITHUB_REPOSITORY/git/ref/heads/main"|ConvertFrom-Json
+          if($branch.object.sha -cne $env:GITHUB_SHA){throw "Main moved after tests; use a fresh dispatch."}
+          gh release create $tag $archive $hash --target $env:GITHUB_SHA --title "Canterlot Studio 0.2.0" --notes-file docs/release-v0.2.0.md --draft
+          $created=gh release view $tag --json id,isDraft,isPrerelease,assets,url|ConvertFrom-Json
+          $asset=@($created.assets|Where-Object {$_.name -ceq 'Canterlot-Studio-0.2.0-win-x64.zip'})
+          if(!$created.isDraft -or $created.isPrerelease -or $asset.Count -ne 1){throw "Unexpected asset draft state; no public publication."}
+          # Query uploaded asset through REST: digest is the updater pin.
+          $draftId=gh api --paginate "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" --jq ('.[] | select(.tag_name == "v0.2.0" and .draft == true) | .id')
+          if(@($draftId).Count -ne 1 -or $draftId -notmatch "^[0-9]+$"){throw "Draft release not uniquely confirmed."}
+          $data=gh api "repos/$env:GITHUB_REPOSITORY/releases/$draftId"|ConvertFrom-Json
+          if(@($data).Count -ne 1){throw "Draft release not uniquely confirmed."}
+          $asset=@($data.assets|Where-Object {$_.name -ceq 'Canterlot-Studio-0.2.0-win-x64.zip'})
+          if($asset.Count -ne 1 -or $asset[0].digest -cne "sha256:$expected" -or $asset[0].size -ne ([IO.FileInfo]::new($archive).Length)){throw "Uploaded asset does not match; draft retained for diagnosis."}
+          gh release edit $tag --draft=false --prerelease=false --latest
+          $latest=gh api "repos/$env:GITHUB_REPOSITORY/releases/latest"|ConvertFrom-Json
+          if($latest.tag_name -cne $tag -or $latest.draft -or $latest.prerelease){throw "Stable latest not confirmed."}
+          Write-Output "Published stable $tag (tested SHA-256 $expected)."

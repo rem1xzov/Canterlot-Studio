@@ -91,6 +91,30 @@ internal static class Program
                 File.Delete(Path.Combine(extracted,PackageTree.App));
                 await Reject(()=>Task.Run(()=>PackageTree.Validate(extracted,"1.0.0")),"Missing inventoried file");
             }
+            foreach(var framework in new[]{false,true})
+            {
+                var root=Path.Combine(temp,framework?"fdd-live":"bundle-live");
+                Tree(root,"1.0.0");
+                var companions=new[]{"Canterlot.UpdateHelper.dll","Canterlot.UpdateHelper.deps.json","Canterlot.UpdateHelper.runtimeconfig.json","Canterlot.Update.dll"};
+                // The old single-file helper still works even if the UI uses its own Update.dll.
+                foreach(var f in framework?companions:["Canterlot.Update.dll"])File.WriteAllText(Path.Combine(root,f),f);
+                var work=Directory.CreateDirectory(Path.Combine(temp,framework?"fdd-work":"bundle-work")).FullName;
+                string exe=PackageTree.StageHelper(root,work);
+                Check(File.Exists(exe)&&Directory.GetFiles(work).Length==(framework?5:1),"Stage "+(framework?"framework helper companion set":"legacy single-file helper"));
+                var job=new UpdateJob("Studio App","1.0.0","2.0.0",7,42);
+                File.WriteAllBytes(Path.Combine(work,"job.json"),JsonSerializer.SerializeToUtf8Bytes(job));
+                string neighbor=Path.Combine(work,"foreign.txt"); File.WriteAllText(neighbor,"keep");
+                Check(!PackageTree.CleanupHelper(work,_=>true)&&File.Exists(neighbor),"Refuse cleanup with foreign file"); File.Delete(neighbor);
+                Check(!PackageTree.CleanupHelper(work,_=>false)&&File.Exists(exe),"Refuse cleanup with wrong job");
+                Check(PackageTree.CleanupHelper(work,j=>j==job)&&!Directory.Exists(work),"Exact staged helper cleanup");
+                Check(File.Exists(Path.Combine(root,PackageTree.Helper)),"Live helper preserved");
+                if(framework)
+                {
+                    File.Delete(Path.Combine(root,companions[1]));Directory.CreateDirectory(work);
+                    await Reject(()=>Task.Run(()=>PackageTree.StageHelper(root,work)),"Incomplete framework helper rejected");
+                    Check(Directory.GetFiles(work).Length==0,"Partial helper set was not copied");
+                }
+            }
             foreach(var success in new[]{true,false})
             {
                 var parent=Directory.CreateDirectory(Path.Combine(temp,Guid.NewGuid().ToString("N"))).FullName;

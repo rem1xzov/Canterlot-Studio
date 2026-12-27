@@ -1,6 +1,6 @@
 # Pinned local Coder engine
 
-All adapters and build tools in this tree are C#. No Canterlot server, model subscription, interpreter or web entry point is involved. Build from the repository root with Git, PowerShell 7.4+ and a .NET 9 SDK. Use a separate source directory, not the user's coding workspace.
+All adapters and build tools in this tree are C#. No Canterlot server, model subscription, interpreter or web entry point is involved. Build from the repository root with Git, PowerShell 7.4+ and a .NET 10 SDK. Use a separate source directory, not the user's coding workspace.
 
 ```powershell
 ./build.ps1 -Fetch
@@ -15,4 +15,4 @@ dotnet run --project core/Projection -- prepare ../ConexyAI-pinned core/.upstrea
 dotnet run --project core/Projection -- verify ../ConexyAI-pinned core/.upstream
 ```
 
-`core-host/Harmony.ConexyHost.exe` is the included self-contained .NET process. Its stdio handshake alone doesn't prove a functioning agent; see [native acceptance](../ci/acceptance/README.md).
+`core-host/Harmony.ConexyHost.exe` is the included framework-dependent .NET process. Its stdio handshake alone doesn't prove a functioning agent; see [native acceptance](../ci/acceptance/README.md).

@@ -29,10 +29,10 @@ try {
     $ui=Join-Path $PSScriptRoot 'native/Canterlot.Studio/Canterlot.Studio.csproj'
     $helper=Join-Path $PSScriptRoot 'native/Canterlot.UpdateHelper/Canterlot.UpdateHelper.csproj'
     $hostProject=Join-Path $PSScriptRoot 'core/Host/Harmony.ConexyHost.csproj'
-    $opts=@('-c','Release','-r','win-x64','--self-contained','true',"-p:Version=$Version",'-p:DebugType=none','-p:DebugSymbols=false','-p:UseSharedCompilation=false','-p:EnableWindowsTargeting=true','-m:1',"-p:PathMap=$PSScriptRoot=/src")
+    $opts=@('-c','Release','-r','win-x64','--self-contained','false',"-p:Version=$Version",'-p:DebugType=none','-p:DebugSymbols=false','-p:UseSharedCompilation=false','-p:EnableWindowsTargeting=true','-m:1',"-p:PathMap=$PSScriptRoot=/src")
     Invoke-BuildDotNet (@('publish',$ui)+$opts+@('-o',$stage))
-    Invoke-BuildDotNet (@('publish',$helper)+$opts+@('-p:PublishSingleFile=true','-p:IncludeNativeLibrariesForSelfExtract=true','-o',(Join-Path $work.FullName 'helper')))
-    Copy-Item -LiteralPath (Join-Path $work.FullName 'helper/Canterlot.UpdateHelper.exe') -Destination $stage
+    Invoke-BuildDotNet (@('publish',$helper)+$opts+@('-o',(Join-Path $work.FullName 'helper')))
+    foreach($name in 'Canterlot.UpdateHelper.exe','Canterlot.UpdateHelper.dll','Canterlot.UpdateHelper.runtimeconfig.json','Canterlot.UpdateHelper.deps.json'){Copy-Item -LiteralPath (Join-Path $work.FullName "helper/$name") -Destination $stage}
     $hostOut=Join-Path $work.FullName 'host'
     Invoke-BuildDotNet (@('publish',$hostProject)+$opts+@('-p:PlaywrightPlatform=none','-o',$hostOut))
     # No upstream server config, scripts, browser runtime, Whisper tooling, or PDB paths in the portable distribution.
@@ -41,16 +41,11 @@ try {
     foreach($name in 'Harmony.ConexyHost.exe','Harmony.ConexyHost.runtimeconfig.json','Harmony.ConexyHost.deps.json'){
         Copy-Item -LiteralPath (Join-Path $hostOut $name) -Destination $core
     }
-    foreach($name in 'Canterlot.Studio.exe','Canterlot.UpdateHelper.exe','core-host/ConexyAI.dll','core-host/coreclr.dll','coreclr.dll'){
-        if(!(Test-Path -LiteralPath (Join-Path $stage $name) -PathType Leaf)){throw "Not a complete self-contained layout: $name"}
+    foreach($name in 'Canterlot.Studio.exe','Canterlot.UpdateHelper.exe','core-host/ConexyAI.dll'){
+        if(!(Test-Path -LiteralPath (Join-Path $stage $name) -PathType Leaf)){throw "Not a complete framework-dependent layout: $name"}
     }
     foreach($doc in 'LICENSE','THIRD_PARTY.md'){ Copy-Item -LiteralPath (Join-Path $PSScriptRoot $doc) -Destination $stage }
-    # Generate a reviewable package inventory from the actual merged dependency manifests.
-    $inventory=Get-ChildItem -LiteralPath $stage -Recurse -Filter '*.deps.json' -File | ForEach-Object {
-        $manifest=Get-Content -LiteralPath $_.FullName -Raw | ConvertFrom-Json -AsHashtable
-        foreach($lib in $manifest.libraries.Keys){if($manifest.libraries[$lib].type -eq 'package'){ $lib }}
-    }
-    $inventory | Sort-Object -Unique | Set-Content -LiteralPath (Join-Path $stage 'DEPENDENCIES.txt') -Encoding utf8NoBOM
+    & (Join-Path $PSScriptRoot 'ci/copy-notices.ps1') -SourceRoot $PSScriptRoot -Package $stage
     $files=@(Get-ChildItem -LiteralPath $stage -Recurse -File | ForEach-Object {
         $rel=[IO.Path]::GetRelativePath($stage,$_.FullName).Replace('\','/')
         if($rel -match '(^|/)(\.git($|/)|\.env($|\.)|appsettings[^/]*\.json$|(?:python|pyside|shiboken)[^/]*\.(?:dll|exe|pyd|zip)$)|\.(?:cs|csproj|py|pyd|pdb|pem|pfx|key)$'){throw "Unexpected private or development file: $rel"}
