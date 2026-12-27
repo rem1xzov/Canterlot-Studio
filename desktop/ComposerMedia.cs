@@ -15,7 +15,7 @@ sealed partial class Studio {
     bool stoppingMic;
     WindowsMicCapture? cloudCapture; CancellationTokenSource? speechUpload;
     bool MicBusy => recognizer!=null || cloudCapture!=null || speechUpload!=null;
-    string CurrentScope()=>System.Text.Json.JsonSerializer.Serialize(new[]{root,session,Profile.Id,Profile.Endpoint,Profile.Model});
+    string CurrentScope()=>System.Text.Json.JsonSerializer.Serialize(new[]{root,session,Profile.Id,Profile.Endpoint,Profile.Model,TeamScope()??""});
     void MediaInit(){
         micLimit.Tick+=(_,_)=>{ if(cloudCapture!=null){StopMic();return;} if(recognizer==null)return; if(stoppingMic){CancelMic();MicEvent("error",message:"Распознавание не завершилось. Попробуйте ещё раз.");} else StopMic(); };
         FormClosed+=(_,_)=>{CancelMic(false);micLimit.Dispose();composerFiles.Clear();};

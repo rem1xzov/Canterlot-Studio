@@ -51,6 +51,19 @@ try{
         store.UpdateProfile(original with{Endpoint="https://another.test/v1"});Expect(store.History(ws,id,sid).Count==0);store.UpdateProfile(original with{Model="new"});Expect(store.History(ws,id,sid).Count==0);
         store.UpdateProfile(original);store.Append(ws,id,new("assistant","for team"),teamScope:"team:1");
         Expect(store.History(ws,id,teamScope:"team:1").Count==1&&store.History(ws,id,teamScope:"team:2").Count==0&&store.History(ws,id).Count==0);store.ClearHistory(ws,id,sid);Expect(store.History(ws,id,sid).Count==0);});
+    Test("team turn saves atomically and never replays to solo, another team or endpoint",()=>{
+        var isolated=new StudioStore(Sub("team-cases"),new MemoryVault());var p=isolated.Profiles[0];
+        const string team="team:v2:[rainbow,celestia]",otherTeam="team:v2:[rainbow,rarity]";
+        var sid=Guid.NewGuid().ToString("N");isolated.SaveSession(ws,p,new(sid,"Команда"),team);
+        isolated.SelectSession(ws,p,sid,team);isolated.AppendTurn(ws,p,sid,"task","verified result",team);
+        isolated.AppendTurn(ws,p,"default","private solo note","private solo response");
+        var reopened=new StudioStore(Sub("team-cases"),new MemoryVault());
+        Expect(reopened.SelectedSession(ws,p,team)==sid && reopened.SelectedSession(ws,p)=="default" &&
+            reopened.SelectedSession(ws,p,otherTeam)=="default" && reopened.RecentHistory(ws,p,sid,team).Select(x=>x.Text).SequenceEqual(["task","verified result"]));
+        Expect(reopened.RecentHistory(ws,p,sid,otherTeam).Count==0 && reopened.RecentHistory(ws,p,sid).Count==0 &&
+            reopened.RecentHistory(ws,p,"default",team).Count==0 && reopened.RecentHistory(other,p,sid,team).Count==0 &&
+            reopened.RecentHistory(ws,p with{Endpoint="https://another.test/v1"},sid,team).Count==0);
+    });
     Test("frozen request route resists simultaneous configuration changes",()=>{
         store.SaveKey(id,"local-old",original.Endpoint);var second=new StudioStore(data,vault);var changed=original with{Endpoint="https://other.example.test/v1",Model="changed"};second.UpdateProfile(changed);second.SaveKey(id,"new-route",changed.Endpoint);
         Expect(store.ReadKey(id,original.Endpoint)=="local-old"&&store.ReadKey(id,changed.Endpoint)=="new-route");

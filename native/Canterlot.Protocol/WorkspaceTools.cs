@@ -64,13 +64,13 @@ internal sealed partial class WorkspaceTools(string root,VisibleText filter,Func
                     return new((list.Count==0?"No files":string.Join('\n',list))+(scanned>=5000||list.Count>=100?"\n[scan limit]":""));
                 }
                 case "file_read":{
-                    Fields(args,"path","offset","limit","cursor");if(args.TryGetProperty("cursor",out var cur)&&cur.ValueKind!=JsonValueKind.Null&&cur.GetString()!="")throw new InvalidDataException();
-                    var path=Resolve(Prop(args,"path"));var old=Read(path);observed[path]=old;var lines=filter.Clean(old).Replace("\r\n","\n").Split('\n');int first=Number(args,"offset",0,0,10000000);int count=Math.Min(200,Number(args,"limit",200,1,2000));
-                    return new(Clip($"{lines.Length} lines total\n"+string.Join('\n',lines.Skip(first).Take(count).Select((v,i)=>$"{first+i+1}: {v}"))));
+                    Fields(args,"path","offset","limit","cursor");var cursor=args.TryGetProperty("cursor",out var cur)&&cur.ValueKind!=JsonValueKind.Null?Prop(args,"cursor"):null;
+                    var path=Resolve(Prop(args,"path"));return Page(path,Read(path),Number(args,"offset",0,0,10000000),Math.Min(200,Number(args,"limit",200,1,2000)),cursor);
                 }
                 case "file_write": case "str_replace_editor":{
                     bool write=name=="file_write";if(write) Fields(args,"path","content","append","overwrite");else Fields(args,"path","command","old_str","new_str");
                     var rel=Prop(args,"path");var path=Resolve(rel);string? before=File.Exists(path)?Read(path):null;
+                    if(before!=null && !observed.ContainsKey(path))return new("Сначала прочитайте существующий файл инструментом file_read, затем предложите изменение.",true);
                     if(observed.TryGetValue(path,out var known) && known!=before)return new("Файл изменился. Прочитайте его ещё раз.",true);
                     var old=before??"";if(filter.Sensitive(old))throw new InvalidDataException();string next;
                     if(write){next=Prop(args,"content");if(Bool(args,"append"))next=old+next;else if(old.Length>0 && next.Length*2<old.Length&&!Bool(args,"overwrite"))return new("Для сокращённой перезаписи нужен overwrite.",true);}
@@ -84,7 +84,7 @@ internal sealed partial class WorkspaceTools(string root,VisibleText filter,Func
                     var temp=Path.Combine(parent,".canterlot-"+Guid.NewGuid().ToString("N")+".tmp");
                     try{using(var h=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){h.Write(Utf8.GetBytes(next));h.Flush(true);}
                         ct.ThrowIfCancellationRequested();if(Resolve(rel)!=path ||(File.Exists(path)?Read(path):null)!=before)return new("Файл изменился до применения; запись отменена.",true);
-                        File.Move(temp,path,overwrite:before!=null);observed[path]=next;
+                        File.Move(temp,path,overwrite:before!=null);observed[path]=next;nextPage.Remove(path);
                     }finally{if(File.Exists(temp))File.Delete(temp);}
                     return new("Сохранено: "+rel);
                 }
@@ -92,6 +92,8 @@ internal sealed partial class WorkspaceTools(string root,VisibleText filter,Func
                     Fields(args,"command","description","run_in_background");if(Bool(args,"run_in_background"))throw new InvalidDataException();
                     var cmd=Prop(args,"command");if(cmd.Length is 0 or >8000||cmd.Any(char.IsControl))throw new InvalidDataException();
                     if(!await review("Запустить локальную команду?",root+"\n\n"+cmd+"\n\nКоманда работает с правами вашего пользователя. Это не песочница. Отдельно запущенные процессы могут пережить Stop.").WaitAsync(ct))return new("Пользователь отказался. Команда не запускалась.",true);
+                    // Even a command that fails or times out may have changed the workspace.
+                    observed.Clear();nextPage.Clear();
                     return await Shell(root,cmd,ct);
                 }
                 case "web_search" when search!=null:

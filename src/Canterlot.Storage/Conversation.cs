@@ -14,28 +14,28 @@ public sealed partial class StudioStore
     const int MemoryCap=64*1024;
     public string ChatWorkspace => Directory.CreateDirectory(Disk.LocalPath(Path.Combine(Root,"ChatWorkspace"))).FullName;
     public bool IsChatWorkspace(string workspace)=>string.Equals(Workspace(workspace),ChatWorkspace,OperatingSystem.IsWindows()?StringComparison.OrdinalIgnoreCase:StringComparison.Ordinal);
-    string PreferencePath(string workspace,PonyProfile p,string file)=>Path.Combine(Scope(workspace,p,null),file);
+    string PreferencePath(string workspace,PonyProfile p,string file,string? teamScope=null)=>Path.Combine(Scope(workspace,p,teamScope),file);
     public bool HasConfiguredModel(PonyProfile p)=>p.Endpoint!=Catalog.Local || p.Model!="local-model" || File.Exists(ModelChoicePath(p));
     string ModelChoicePath(PonyProfile p)=>Path.Combine(Root,"models",Disk.Hash(JsonSerializer.Serialize(new[]{p.Id,p.Endpoint,p.Model}))+".selected");
     public void MarkConfigured(PonyProfile p){Catalog.Validate(p);using var guard=Lock();Disk.Write(ModelChoicePath(p),[1],1);}
-    public string SelectedSession(string workspace,PonyProfile p)
+    public string SelectedSession(string workspace,PonyProfile p,string? teamScope=null)
     {
-        var path=PreferencePath(workspace,p,"selected.json");
+        var path=PreferencePath(workspace,p,"selected.json",teamScope);
         if(!File.Exists(path))return "default";
         var id=Disk.Json<string>(path,256);
-        return Sessions(workspace,p).Any(s=>s.Id==id)?id:"default";
+        return Sessions(workspace,p,teamScope).Any(s=>s.Id==id)?id:"default";
     }
-    public void SelectSession(string workspace,PonyProfile p,string id)
+    public void SelectSession(string workspace,PonyProfile p,string id,string? teamScope=null)
     {
-        using var guard=Lock();if(!Sessions(workspace,p).Any(s=>s.Id==SessionId(id)))throw new ArgumentException("Чат не найден.");
-        Disk.WriteJson(PreferencePath(workspace,p,"selected.json"),id,256);
+        using var guard=Lock();if(!Sessions(workspace,p,teamScope).Any(s=>s.Id==SessionId(id)))throw new ArgumentException("Чат не найден.");
+        Disk.WriteJson(PreferencePath(workspace,p,"selected.json",teamScope),id,256);
     }
     static string Clip(string value,int max){
         if(value.Length<=max)return value;
         int n=max-1;if(n>0&&char.IsHighSurrogate(value[n-1]))n--;
         return value[..n]+"…";
     }
-    public void AppendTurn(string workspace,PonyProfile p,string session,string user,string assistant)
+    public void AppendTurn(string workspace,PonyProfile p,string session,string user,string assistant,string? teamScope=null)
     {
         if(string.IsNullOrWhiteSpace(user)||user.Length>24000||string.IsNullOrWhiteSpace(assistant))throw new ArgumentException("Пустое или слишком длинное сообщение.");
         // One atomic replacement prevents a half turn after a crash. Retain the recent end
@@ -45,7 +45,7 @@ public sealed partial class StudioStore
             int end=saved.Length-8192;if(char.IsLowSurrogate(saved[end]))end++;
             saved=Clip(saved,TextCap-8240)+"\n[… фрагмент длинного ответа пропущен …]\n"+saved[end..];
         }
-        var folder=Scope(workspace,p,null);using var guard=Lock();
+        var folder=Scope(workspace,p,teamScope);using var guard=Lock();
         if(!LoadIndex(folder).Any(s=>s.Id==session))throw new ArgumentException("Чат не найден.");
         var path=SessionPath(folder,session);var rows=LoadRows(path);
         rows.Add(new("user",user));rows.Add(new("assistant",saved));
@@ -139,7 +139,14 @@ public sealed partial class StudioStore
         var wire=sections.Count==0?request:prefix+"\n\nCurrent user request:\n"+request;
         // A very long reply must not erase the entire following turn. Clip both sides
         // and include only whole recent user/assistant pairs. CLI has its own smaller budget.
-        var history=History(w,p,session);int budget=24000;var taken=new List<ChatMessage>();
+        return new(wire,RecentHistory(w,p,session));
+    }
+
+    // Same exact recipient/roster only; never inject solo memory into a team run.
+    public IReadOnlyList<ChatMessage> RecentHistory(string w,PonyProfile p,string session,string? teamScope=null)
+    {
+        var key=ReadKey(p.Id,p.Endpoint);
+        var history=History(w,p,session,teamScope);int budget=24000;var taken=new List<ChatMessage>();
         for(int i=history.Count-1;i>=1;i--){
             if(history[i].Role!="assistant"||history[i-1].Role!="user")continue;
             var a=history[i--];var u=history[i];if(Secret(u.Text,key)||Secret(a.Text,key))continue;
@@ -147,6 +154,6 @@ public sealed partial class StudioStore
             if(al+ul>budget||taken.Count>=16)break;
             taken.Add(new("assistant",Clip(a.Text,al)));taken.Add(new("user",Clip(u.Text,ul)));budget-=al+ul;
         }
-        taken.Reverse();return new(wire,taken);
+        taken.Reverse();return taken;
     }
 }

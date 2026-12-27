@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish tested 0.4.2 from main
+        description: Publish tested 0.4.3 from main
         type: boolean
         required: true
         default: false
@@ -50,13 +50,18 @@ jobs:
           dotnet run --project ci/acceptance/CoreSmoke -c Release -- wire $hostExe
           dotnet run --project ci/acceptance/CoreSmoke -c Release -- voices $hostExe
           dotnet run --project ci/acceptance/ConversationSmoke -c Release -- $hostExe
+          dotnet run --project ci/acceptance/TeamSmoke -c Release -- $hostExe
+          dotnet run --project ci/acceptance/GuardSmoke -c Release -p:PlaywrightPlatform=none
+          dotnet run --project native/Canterlot.Protocol.Tests -c Release
+          dotnet run --project tests/Canterlot.Storage.Tests -c Release
           dotnet run --project ci/acceptance/SearchSmoke -c Release -- $hostExe
           dotnet run --project ci/acceptance/MediaSmoke -c Release
           dotnet run --project ci/acceptance/MediaWire -c Release -p:PlaywrightPlatform=none
           npm.cmd run --prefix desktop test:pickers
           node desktop/tests/studio-workflows.cjs
+          node desktop/tests/team-workflows.cjs
       - name: Exercise both pickers in the real Windows portable
-        timeout-minutes: 9
+        timeout-minutes: 15
         env:
           CANTERLOT_DISPOSABLE_USER: '1'
         run: node desktop/tests/portable-windows.cjs artifacts/Canterlot-Studio.exe
@@ -76,21 +81,21 @@ jobs:
           "Portable $version, $($exe.Length) bytes, SHA-256: $hash" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
           "$hash  Canterlot-Studio.exe" | Set-Content -LiteralPath artifacts/Canterlot-Studio.exe.sha256 -Encoding ascii
       - name: Retain the exact passed portable release candidate
-        if: github.repository == 'rem1xzov/Canterlot-Studio' && ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish == true) || (github.event_name == 'push' && github.ref == 'refs/heads/release/v0.4.2' && !github.event.deleted))
+        if: github.repository == 'rem1xzov/Canterlot-Studio' && ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish == true) || (github.event_name == 'push' && github.ref == 'refs/heads/release/v0.4.3' && !github.event.deleted))
         uses: actions/upload-artifact@v4
         with:
-          name: canterlot-tested-portable-0.4.2
+          name: canterlot-tested-portable-0.4.3
           path: |
             artifacts/Canterlot-Studio.exe
             artifacts/Canterlot-Studio.exe.sha256
           if-no-files-found: error
           retention-days: 1
   publish:
-    if: github.repository == 'rem1xzov/Canterlot-Studio' && ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish == true) || (github.event_name == 'push' && github.ref == 'refs/heads/release/v0.4.2' && !github.event.deleted))
+    if: github.repository == 'rem1xzov/Canterlot-Studio' && ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish == true) || (github.event_name == 'push' && github.ref == 'refs/heads/release/v0.4.3' && !github.event.deleted))
     needs: portable
     runs-on: ubuntu-latest
     concurrency:
-      group: canterlot-portable-v0.4.2-release
+      group: canterlot-portable-v0.4.3-release
       cancel-in-progress: false
     permissions:
       contents: write
@@ -100,7 +105,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: canterlot-tested-portable-0.4.2
+          name: canterlot-tested-portable-0.4.3
           path: release
       - name: Publish only the validated tested executable
         env:
@@ -109,7 +114,7 @@ jobs:
         run: |
           $ErrorActionPreference='Stop'
           $PSNativeCommandUseErrorActionPreference=$true
-          $tag='v0.4.2'
+          $tag='v0.4.3'
           $exe='release/Canterlot-Studio.exe'
           $sha="$exe.sha256"
           $digest=(Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -118,8 +123,8 @@ jobs:
           if($branch.object.sha -cne $env:GITHUB_SHA){throw 'Main moved after tests; use fresh release dispatch.'}
           $tags=gh api "repos/$env:GITHUB_REPOSITORY/git/matching-refs/tags/$tag"|ConvertFrom-Json
           if($tags|Where-Object {$_.ref -ceq "refs/tags/$tag"}){throw 'Release tag already exists; inspect manually.'}
-          gh release create $tag $exe $sha --target $env:GITHUB_SHA --title 'Canterlot Studio 0.4.2' --notes-file docs/release-v0.4.2.md --draft
-          $draftId=gh api --paginate "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" --jq ('.[] | select(.tag_name == "v0.4.2" and .draft == true) | .id')
+          gh release create $tag $exe $sha --target $env:GITHUB_SHA --title 'Canterlot Studio 0.4.3' --notes-file docs/release-v0.4.3.md --draft
+          $draftId=gh api --paginate "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" --jq ('.[] | select(.tag_name == "v0.4.3" and .draft == true) | .id')
           if(@($draftId).Count -ne 1 -or $draftId -notmatch '^[0-9]+$'){throw 'Release draft not uniquely confirmed.'}
           $data=gh api "repos/$env:GITHUB_REPOSITORY/releases/$draftId"|ConvertFrom-Json
           if(!$data.draft -or $data.prerelease -or @($data.assets).Count -ne 2){throw 'Unexpected release draft state.'}

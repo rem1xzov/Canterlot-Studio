@@ -1,0 +1,8 @@
+<Project>
+  <ItemGroup>
+    <InternalsVisibleTo Include="GuardSmoke"/>
+    <Compile Include="$(ConexyRoot)/ConexyAI.Desktop/Tools/ReadLoopGuard.cs" Link="PinnedGuards/ReadLoopGuard.cs" />
+    <Compile Include="$(ConexyRoot)/ConexyAI.Desktop/Tools/WriteChurnGuard.cs" Link="PinnedGuards/WriteChurnGuard.cs" />
+    <Compile Include="$(ConexyRoot)/ConexyAI.Desktop/Tools/ToolArgs.cs" Link="PinnedGuards/ToolArgs.cs" />
+  </ItemGroup>
+</Project>

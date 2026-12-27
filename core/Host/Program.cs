@@ -66,18 +66,21 @@ internal static class Program
             if(id.Length != 0 && personaIndex is int legacy && CharacterVoice.ByIndex(legacy)?.Id != id) throw new InvalidDataException("Conflicting character IDs.");
             var preference=Field(msg,"styleNote",2000,false);
             var stage=Field(msg,"stage",20,false);
-            if(stage is not ("" or "single" or "plan" or "implement" or "review")) throw new InvalidDataException();
+            if(stage is not ("" or "single" or "plan" or "implement" or "review" or "test")) throw new InvalidDataException();
             var model=Field(msg,"model",240); var key=Field(msg,"key",8192,false);
             var uri=Endpoint(Field(msg,"endpoint",2048));
             var mode=Field(msg,"mode",32); // unknown modes cannot silently become writable
             bool chat=mode is "chat" or "chat_only";
             if(!chat && mode is not ("code" or "agent" or "task" or "plan" or "readonly")) throw new InvalidDataException();
+            var team=TeamContext.FromWire(msg,voice?.Id??"",stage,mode);
             var allowed=new HashSet<string>(StringComparer.Ordinal);
             if(msg.TryGetProperty("tools",out var tools))
             {
                 if(tools.ValueKind != JsonValueKind.Array || tools.GetArrayLength()>30) throw new InvalidDataException();
                 foreach(var tool in tools.EnumerateArray()) if(tool.GetString() is string t && Supported.Contains(t) && (!chat || t is "web_search" or "fetch_web_page")) allowed.Add(t);
             }
+            if(stage=="test") {if(team?.MemberId!="fluttershy") throw new InvalidDataException();allowed.IntersectWith(["file_read","workspace_list_files","bash"]);}
+            if(team!=null) allowed.ExceptWith(["web_search","fetch_web_page"]);
             if(mode is "plan" or "readonly") allowed.IntersectWith(["file_read","workspace_list_files"]);
             var history=new List<ChatMessage>();
             if(msg.TryGetProperty("history",out var h))
@@ -97,10 +100,11 @@ internal static class Program
                 picture=new TurnPicture(Field(pic,"id",32),Field(pic,"jpeg",((TurnPicture.Limit+2)/3)*4));
                 picture.Validate(uri.AbsoluteUri,model);
             }
+            if(team!=null && picture!=null) throw new InvalidDataException("Team pictures are not supported.");
             using var http=new HttpClient(new BoundedTransport(uri,new SocketsHttpHandler{AllowAutoRedirect=false,UseProxy=false,UseCookies=false,ConnectTimeout=TimeSpan.FromSeconds(15),MaxResponseHeadersLength=32}));
             var routes=LocalServices.Routes(uri,model,key);
             var llm=new ConexyLlmClient(http,NullLogger<ConexyLlmClient>.Instance,Options.Create(new AiUpstreamOptions()),hub,routes);
-            var bus=new ToolPipe(Emit);
+            var bus=new ToolPipe(Emit,team?.IsWorker==true);
             var pump=Task.Run(async ()=>{
                 try {
                     while(!cts.IsCancellationRequested)
@@ -119,15 +123,34 @@ internal static class Program
                 LocalServices.Closed<IConexyBashService>(),new ConexyTodoService(hub, NullLogger<ConexyTodoService>.Instance),
                 LocalServices.Closed<IWebSearchService>(),hub,
                 LocalServices.Closed<IDangerousCommandClassifier>(),LocalServices.Closed<ICommandApprovalClassifier>(),
-                LocalServices.Closed<IPendingActionService>(),LocalServices.Budget,LocalServices.History(voice,history,preference,stage,chat,picture),
+                LocalServices.Closed<IPendingActionService>(),LocalServices.Budget,LocalServices.History(voice,history,preference,stage,chat,picture,team),
                 NullLogger<ConexyAgentRunner>.Instance,LocalServices.Closed<IDocumentService>(),
                 Options.Create(new AgentOptions{ MaxIterations=12,AuditEnabled=false,MaxSelfCorrectionAttempts=2,ContextWindowTokens=32768,ContextReservedTokens=4096 }),
                 LocalServices.Closed<IWebPageFetcher>(),LocalServices.Closed<IChatSearchRepository>(),routes:routes)
             {
+                LocalWorkerGuidance=team?.IsWorker==true ? voice!.Guidance+"\n"+team.Guidance : null,
+                LocalWorkerMayWrite=team?.IsWorker==true && stage=="implement",
                 LocalCapability=tool=>allowed.Contains(tool) || (!chat && allowed.Count>0 && tool=="todo_write"),
                 LocalDispatch=(call,ct)=>bus.Call(call,ct)
             };
-            var job=new ConexyJob(Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),chat?ConexyModelType.ConexyCowork:ConexyModelType.ConexyCoder,prompt,Incognito:true);
+            // A read-only coordinator reviews the *whole team*, but its isolated runner only
+            // observes this phase. The Coder no-edits gate would incorrectly negate earlier
+            // workers' confirmed writes. Cowork supports the same allowlisted file reads
+            // without a write obligation; normal write/command phases keep their profiles.
+            bool advisoryCoordinator=team is not null && !team.IsWorker && stage is ("plan" or "review");
+            var job=new ConexyJob(Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),chat||advisoryCoordinator?ConexyModelType.ConexyCowork:ConexyModelType.ConexyCoder,prompt,Incognito:true);
+            if(team?.IsWorker==true){
+                // Use the ORIGINAL Conexy worker loop, presets, progress monitor and identity,
+                // not another model call that merely imitates the worker in a prompt.
+                // A cloud scope-factory / server job pool is neither needed nor authorized here.
+                var identity = new AgentIdentity(team.MemberId,team.Role,Array.Empty<string>());
+                var brief=LocalServices.WorkerBrief(prompt,history);
+                var workerAnswer=await runner.RunWorkerAsync(job,identity,brief,cts.Token,
+                    preset:team.Advisory && team.Stage!="test" ? WorkerPreset.Reviewer : WorkerPreset.Default);
+                cts.Token.ThrowIfCancellationRequested();
+                Emit(new {type="done",text=workerAnswer,status="completed"});
+                return 0;
+            }
             var context=new ConversationContext(job.TaskId,job.ChatId,job.UserId,runner.GetSystemPrompt(job.ModelType),prompt,Incognito:true,AuxiliaryContext:false);
             var answer=await runner.RunLoopAsync(job,context,cts.Token);
             cts.Token.ThrowIfCancellationRequested();
@@ -163,8 +186,9 @@ internal sealed class BoundedInput(Stream input)
         }
     }
 }
-internal sealed class ToolPipe(Action<object> emit)
+internal sealed class ToolPipe(Action<object> emit,bool worker=false)
 {
+    readonly LocalDispatchGuard guard=new(worker);
     readonly SemaphoreSlim serial=new(1,1);
     readonly ConcurrentDictionary<string,TaskCompletionSource<JsonElement>> waits=new();
     public void Receive(JsonElement ev)
@@ -180,9 +204,11 @@ internal sealed class ToolPipe(Action<object> emit)
             ct.ThrowIfCancellationRequested();
             if(call.Function.Arguments.Length>128000) return new(call.Id,"Tool arguments too large.",true);
             using var doc=JsonDocument.Parse(call.Function.Arguments); if(doc.RootElement.ValueKind!=JsonValueKind.Object) return new(call.Id,"Invalid tool arguments.",true);
+            if(guard.Before(call) is { } refusal) return refusal;
             waits[id]=promise; emit(new {type="tool",id,name=call.Function.Name,args=doc.RootElement});
             var m=await promise.Task.WaitAsync(ct); bool error=m.GetProperty("error").GetBoolean();
-            return new(call.Id,Program.Field(m,"output",128000,false),error){CommandExecuted=call.Function.Name=="bash" && m.TryGetProperty("executed",out var x) && x.ValueKind==JsonValueKind.True};
+            var result=new ConexyToolResult(call.Id,Program.Field(m,"output",128000,false),error){CommandExecuted=call.Function.Name=="bash" && m.TryGetProperty("executed",out var x) && x.ValueKind==JsonValueKind.True};
+            guard.After(call,result);return result;
         } finally { waits.TryRemove(id,out _);serial.Release(); }
     }
 }

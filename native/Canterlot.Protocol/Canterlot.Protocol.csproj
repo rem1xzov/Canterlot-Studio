@@ -1,4 +1,4 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>
-  <ItemGroup><InternalsVisibleTo Include="Canterlot.Protocol.Tests"/><InternalsVisibleTo Include="SearchSmoke"/><InternalsVisibleTo Include="ConversationSmoke"/></ItemGroup>
+  <ItemGroup><InternalsVisibleTo Include="Canterlot.Protocol.Tests"/><InternalsVisibleTo Include="SearchSmoke"/><InternalsVisibleTo Include="TeamSmoke"/><InternalsVisibleTo Include="ConversationSmoke"/></ItemGroup>
 </Project>

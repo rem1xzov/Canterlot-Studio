@@ -9,13 +9,20 @@ internal static class Program
     const string Pin = "ad30a756dcbf4645275d90815432a26a42fbe92b";
     const string Repo = "https://github.com/rem1xzov/ConexyAI.git";
     static readonly UTF8Encoding Utf8 = new(false, true);
-    static readonly Dictionary<string,(string Before, string After)> Edits = new(StringComparer.Ordinal)
+    static readonly string[] DesktopGuards = ["ConexyAI.Desktop/Tools/ReadLoopGuard.cs","ConexyAI.Desktop/Tools/WriteChurnGuard.cs","ConexyAI.Desktop/Tools/ToolArgs.cs"];
+    static readonly Dictionary<string,(string Before, string After)[]> Edits = new(StringComparer.Ordinal)
     {
-        ["ConexyAI/ConexyAI.csproj"] = ("<TargetFramework>", "<OutputType>Library</OutputType>\n        <IsPublishable>false</IsPublishable>\n        <TargetFramework>"),
-        ["ConexyAI/Service/ConexyAgentRunner.cs"] = ("    internal bool IsToolAllowed(string tool) =>",
-            "    // The local host is a further restriction, never a grant outside the upstream profile.\n    public Func<string, bool>? LocalCapability { get; init; }\n    public Func<LlmToolCall, CancellationToken, Task<ConexyToolResult>>? LocalDispatch { get; init; }\n    internal bool IsToolAllowed(string tool) =>\n        LocalCapability != null && tool != Expand && !LocalCapability(tool) ? false :"),
-        ["ConexyAI/Service/ConexyAgentRunner.Dispatch.cs"] = ("            var root = doc.RootElement;",
-            "            var root = doc.RootElement;\n            if (LocalDispatch is not null && toolCall.Function.Name != \"todo_write\")\n            {\n                if (!IsToolAllowed(toolCall.Function.Name) || LocalCapability?.Invoke(toolCall.Function.Name) != true)\n                    return new(toolCall.Id, \"Tool not enabled in the local client.\", true);\n                return await LocalDispatch(toolCall, ct);\n            }")
+        ["ConexyAI/ConexyAI.csproj"] = [("<TargetFramework>", "<OutputType>Library</OutputType>\n        <IsPublishable>false</IsPublishable>\n        <TargetFramework>")],
+        ["ConexyAI/Service/ConexyAgentRunner.cs"] = [("    internal bool IsToolAllowed(string tool) =>",
+            "    // The local host is a further restriction, never a grant outside the upstream profile.\n    public string? LocalWorkerGuidance { get; init; }\n    public bool LocalWorkerMayWrite { get; init; }\n    public Func<string, bool>? LocalCapability { get; init; }\n    public Func<LlmToolCall, CancellationToken, Task<ConexyToolResult>>? LocalDispatch { get; init; }\n    internal bool IsToolAllowed(string tool) =>\n        LocalCapability != null && tool != Expand && !LocalCapability(tool) ? false :"),
+            // Prefetch was ordered before batch de-dup and loop checks upstream. Local side effects must stay behind both.
+            ("if (pages.Count < 2)", "if (LocalDispatch is not null || pages.Count < 2)"),
+            ("if (reads.Count < 2)", "if (LocalDispatch is not null || reads.Count < 2)")],
+        ["ConexyAI/Service/ConexyAgentRunner.Worker.cs"] = [("new(\"system\", system),", "new(\"system\", LocalWorkerGuidance ?? system),"),
+            ("if (_tools.Count > 0 && !noWorkNudged", "if ((LocalWorkerGuidance is null || LocalWorkerMayWrite) && _tools.Count > 0 && !noWorkNudged"),
+            ("answer.Append(ExtractTextContent(turn.Message));","if (LocalWorkerGuidance is not null && (string.IsNullOrWhiteSpace(ExtractTextContent(turn.Message)) || turn.FinishReason is not (\"stop\" or null or \"end_turn\") || (workerFiles.Count==0 && ClaimsEdits(ExtractTextContent(turn.Message))))) throw new System.IO.InvalidDataException(\"Local worker result was incomplete.\");\n                answer.Append(ExtractTextContent(turn.Message));")],
+        ["ConexyAI/Service/ConexyAgentRunner.Dispatch.cs"] = [("            var root = doc.RootElement;",
+            "            var root = doc.RootElement;\n            if (LocalDispatch is not null && toolCall.Function.Name != \"todo_write\")\n            {\n                if (!IsToolAllowed(toolCall.Function.Name) || LocalCapability?.Invoke(toolCall.Function.Name) != true)\n                    return new(toolCall.Id, \"Tool not enabled in the local client.\", true);\n                return await LocalDispatch(toolCall, ct);\n            }")]
     };
     static async Task<byte[]> Git(string checkout, params string[] args)
     {
@@ -55,7 +62,7 @@ internal static class Program
         var expected=new HashSet<string>(StringComparer.OrdinalIgnoreCase){".source-revision"};
         int adapted=0;
         try {
-            var tree=Utf8.GetString(await Git(checkout,"ls-tree","-r","-z",Pin,"--","ConexyAI","ConexyAI.Shared"));
+            var tree=Utf8.GetString(await Git(checkout,["ls-tree","-r","-z",Pin,"--","ConexyAI","ConexyAI.Shared",..DesktopGuards]));
             foreach(var entry in tree.Split('\0',StringSplitOptions.RemoveEmptyEntries)) {
                 var tab=entry.IndexOf('\t'); Check(tab>0,"Invalid git tree entry.");
                 var rel=entry[(tab+1)..];
@@ -64,16 +71,19 @@ internal static class Program
                 Check(meta.Length==3 && meta[0]=="100644" && meta[1]=="blob" && Regex.IsMatch(meta[2],"^[0-9a-f]{40}$"),"Unexpected Git metadata");
                 Check(!Path.IsPathRooted(rel) && !rel.Contains('\\') && !rel.Contains(':') && rel.Split('/').All(t=>t.Length>0 && t!="." && t!="..")&&expected.Add(rel),"Unexpected projection path.");
                 var bytes=await Git(checkout,"cat-file","blob",meta[2]);
-                if(Edits.TryGetValue(rel,out var e)){
+                if(Edits.TryGetValue(rel,out var fileEdits)){
                     var s=Utf8.GetString(bytes);
-                    Check(s.IndexOf(e.Before,StringComparison.Ordinal)>=0 && s.IndexOf(e.Before,StringComparison.Ordinal)==s.LastIndexOf(e.Before,StringComparison.Ordinal),"Non-unique projection adaptation anchor: "+rel);
-                    bytes=Utf8.GetBytes(s.Replace(e.Before,e.After,StringComparison.Ordinal)); adapted++;
+                    foreach(var e in fileEdits){
+                        Check(s.IndexOf(e.Before,StringComparison.Ordinal)>=0 && s.IndexOf(e.Before,StringComparison.Ordinal)==s.LastIndexOf(e.Before,StringComparison.Ordinal),"Non-unique projection adaptation anchor: "+rel);
+                        s=s.Replace(e.Before,e.After,StringComparison.Ordinal);
+                    }
+                    bytes=Utf8.GetBytes(s); adapted++;
                 }
                 var path=Path.Combine(stage,rel);
                 if(write) {Directory.CreateDirectory(Path.GetDirectoryName(path)!); await File.WriteAllBytesAsync(path,bytes);}
                 else Check(File.Exists(path) && bytes.AsSpan().SequenceEqual(File.ReadAllBytes(path)), "Changed or missing source: "+rel);
             }
-            Check(expected.Count-1==502 && adapted==3,"Pinned source inventory mismatch.");
+            Check(expected.Count-1==505 && adapted==4 && DesktopGuards.All(expected.Contains),"Pinned source inventory mismatch.");
             var revision=Path.Combine(stage,".source-revision");
             if(write) {await File.WriteAllTextAsync(revision,Pin+"\n",Utf8); Directory.Move(stage,output);}
             else {
@@ -84,7 +94,7 @@ internal static class Program
                     Check(expected.Contains(path),"Unexpected projected file: "+path);
                 }
             }
-            Console.WriteLine($"{args[0]}: {Pin}; 502 source files; 499 exact, 3 adapted.");
+            Console.WriteLine($"{args[0]}: {Pin}; 505 source files; 501 exact, 4 adapted.");
         } finally {if(write && Directory.Exists(stage))Directory.Delete(stage,true);}
     }
 }

@@ -44,6 +44,7 @@ app.MapPost("/v1/chat/completions", async (HttpContext http) => {
     // In normal agent mode request one real read, then assert the adapter's result is fed into the next HTTP request.
     bool ask=toolTurns.Length==0;
     if(!ask && !toolTurns.Any(x=>x.GetProperty("content").ToString().Contains(Original,StringComparison.Ordinal))) {http.Response.StatusCode=422;return;}
+    if(!ask&&!checkingVoices&&!servingUi && !toolTurns.Any(t=>t.GetProperty("content").ToString().Contains("Дубль в этом батче",StringComparison.Ordinal))) {http.Response.StatusCode=422;return;}
     http.Response.ContentType="text/event-stream";
     async Task Send(object delta,string? finish=null) {
         await http.Response.WriteAsync("data: "+JsonSerializer.Serialize(new{choices=new[]{new{index=0,delta,finish_reason=finish}}})+"\n\n");
@@ -53,7 +54,10 @@ app.MapPost("/v1/chat/completions", async (HttpContext http) => {
         if(!root.TryGetProperty("tools",out var tools)||!tools.EnumerateArray().Any(t=>t.GetProperty("function").GetProperty("name").GetString()=="read")){
             http.Response.StatusCode=422;return;
         }
-        await Send(new {role="assistant",tool_calls=new[]{new{index=0,id="test_read",type="function",function=new {name="read",arguments="{\"file_path\":\"sample.txt\"}"}}}});
+        var read=new {name="read",arguments="{\"file_path\":\"sample.txt\"}"};
+        var batch=new[]{new{index=0,id="test_read",type="function",function=read},new{index=1,id="test_read_again",type="function",function=read}};
+        // Both identical calls have distinct IDs. Only one should ever reach the local tool pipe.
+        await Send(new {role="assistant",tool_calls=(!checkingVoices&&!servingUi)?batch:batch[..1]});
         await Send(new {}, "tool_calls");
     }else{
         await Send(new {role="assistant",content="CANTERLOT_"});

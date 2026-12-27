@@ -26,7 +26,7 @@ sealed partial class Studio
             nativeProvider=native,nativeLabel=VerifiedSearch.Label(native),nativeAvailable=native!=""&&!string.IsNullOrEmpty(store.ReadKey(p.Id,p.Endpoint)),probe=VerifiedSearch.Probe};
     }
     string sourceScope="";
-    string SearchScope()=>JsonSerializer.Serialize(new[]{root,session,Profile.Id,Profile.Endpoint,Profile.Model});
+    string SearchScope()=>JsonSerializer.Serialize(new[]{root,session,Profile.Id,Profile.Endpoint,Profile.Model,TeamScope()??""});
     readonly HashSet<string> searchSources=new(StringComparer.Ordinal);
     void ClearSearchSources(){
         searchSources.Clear();sourceScope="";Post(new{type="searchSources",provider="",results=Array.Empty<VerifiedSearch.Row>(),clear=true});

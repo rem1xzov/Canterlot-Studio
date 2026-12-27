@@ -20,10 +20,10 @@ public sealed class StudioHost
 
     public async Task<string> RunAsync(string workspace,string endpoint,string model,string? apiKey,string profile,string prompt,
         IReadOnlyList<(string Role,string Content)> history, Func<string,string,Task<bool>> review, Action<string,string> onEvent,
-        CancellationToken token, string stage="single", bool allowWeb=false, VerifiedSearch? search=null, bool legacyEncyclopedia=false, TurnPicture? picture=null)
+        CancellationToken token, string stage="single", bool allowWeb=false, VerifiedSearch? search=null, bool legacyEncyclopedia=false, TurnPicture? picture=null, TeamContext? team=null)
     {
         token.ThrowIfCancellationRequested();
-        if(stage is not ("single" or "chat" or "plan" or "review" or "implement" or "readonly")) throw new ArgumentException("Неизвестный режим.");
+        if(stage is not ("single" or "chat" or "plan" or "review" or "implement" or "readonly" or "test")) throw new ArgumentException("Неизвестный режим.");
         workspace=WorkspaceTools.Root(workspace); apiKey??="";
         if(prompt.Length is 0 or >32000 || string.IsNullOrWhiteSpace(prompt) || model.Length is 0 or >240 || model.Any(char.IsControl) || apiKey.Length>8192 || apiKey.Any(char.IsControl)) throw new ArgumentException("Проверьте запрос и настройки модели.");
         if(!Uri.TryCreate(endpoint,UriKind.Absolute,out var uri) || endpoint.IndexOfAny(['\\','?','#'])>=0 || endpoint.Any(char.IsWhiteSpace) || !string.IsNullOrEmpty(uri.UserInfo) || !(uri.Scheme=="https" || uri.Scheme=="http" && uri.Host is "127.0.0.1" or "localhost" or "[::1]")) throw new ArgumentException("Нужен HTTPS или локальный HTTP-адрес модели.");
@@ -33,12 +33,14 @@ public sealed class StudioHost
         var permitted=new List<string>();
         if(stage!="chat") permitted.AddRange(["file_read","workspace_list_files"]);
         if(stage is "single" or "implement") permitted.AddRange(["file_write","str_replace_editor","bash"]);
+        if(stage=="test") {if(team?.MemberId!="fluttershy") throw new ArgumentException("Для этого этапа нужен QA-профиль команды."); permitted.Add("bash");}
         if(allowWeb && (search!=null || legacyEncyclopedia) && stage is ("single" or "implement" or "chat")) permitted.AddRange(["web_search","fetch_web_page"]);
         var entries=history.Where(h=>h.Role is "user" or "assistant").TakeLast(40).Reverse().ToArray();
         var buffer=new List<object>();int chars=0;
         foreach(var h in entries){if(h.Content==null || h.Content.Length>32000 || chars+h.Content.Length>48000) break; chars+=h.Content.Length;buffer.Add(new{role=h.Role,content=redact.Clean(h.Content)});}
         buffer.Reverse(); if(buffer.Count>0 && entries[buffer.Count-1].Role!="user") buffer.RemoveAt(0);
         var voice=CharacterVoice.FromProfile(profile) ?? throw new ArgumentException("Неизвестный профиль.");
+        if(team is not null && (team.MemberId!=voice.Id || team.Stage!=stage || allowWeb || picture is not null)) throw new ArgumentException("Состав, разрешения или формат командного хода изменились.");
         var tools=new WorkspaceTools(workspace,redact,review,allowWeb ? search : null);
         var ps=launch(); SafeEnvironment(ps,false); InheritHostRuntime(ps); ps.UseShellExecute=false;ps.CreateNoWindow=true;ps.RedirectStandardOutput=true;ps.RedirectStandardInput=true;ps.RedirectStandardError=true;
         ps.StandardInputEncoding=new UTF8Encoding(false); ps.StandardOutputEncoding=new UTF8Encoding(false,true);
@@ -51,7 +53,7 @@ public sealed class StudioHost
             var reader=new BoundedFrames(proc.StandardOutput.BaseStream);
             JsonElement hello=await reader.Next(deadline.Token);if(Type(hello)!="hello" || hello.GetProperty("protocol").GetInt32()!=1 || hello.GetProperty("engine").GetString()!="ConexyAgentRunner" || hello.GetProperty("upstream").GetString()!=CoreRevision) throw new InvalidDataException("Несовместимая версия ядра.");
             async Task Send(object m){ var packet=JsonSerializer.Serialize(m); if(Encoding.UTF8.GetByteCount(packet)>1000000) throw new InvalidDataException("Запрос слишком велик."); await proc.StandardInput.WriteLineAsync(packet.AsMemory(),deadline.Token);await proc.StandardInput.FlushAsync(deadline.Token); }
-            await Send(new {type="start",protocol=1,workspace,endpoint=uri.AbsoluteUri.TrimEnd('/'),model,key=apiKey,prompt,picture=picture==null?null:new{id=picture.Id,jpeg=picture.Jpeg},history=buffer,personaId=voice.Id,stage=stage is "readonly"?"plan":stage is "chat"?"single":stage,mode=stage switch {"chat"=>"chat","plan" or "review" or "readonly"=>"readonly",_=>"code"},tools=permitted});
+            await Send(new {type="start",protocol=1,workspace,endpoint=uri.AbsoluteUri.TrimEnd('/'),model,key=apiKey,prompt,picture=picture==null?null:new{id=picture.Id,jpeg=picture.Jpeg},history=buffer,personaId=voice.Id,team=team?.Wire(),stage=stage is "readonly"?"plan":stage is "chat"?"single":stage,mode=stage switch {"chat"=>"chat","plan" or "review" or "readonly"=>"readonly",_=>"code"},tools=permitted});
             var calls=new HashSet<string>();var stream=new VisibleStream(redact,s=>onEvent("delta",s));
             while(true){
                 deadline.Token.ThrowIfCancellationRequested();var f=await reader.Next(deadline.Token);
@@ -65,6 +67,7 @@ public sealed class StudioHost
                         if(permitted.Contains(name)){
                             onEvent("tool",name);
                             result=await tools.RunAsync(name,args,deadline.Token);
+                            team?.NoteToolResult(name,result.Text,result.Error,result.Executed);
                             onEvent("result",name+" · "+(result.Error?"не выполнено":"готово"));
                         }
                         await Send(new {type="tool_result",id,output=redact.Clean(result.Text),error=result.Error,executed=result.Executed});break;

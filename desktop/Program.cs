@@ -67,13 +67,14 @@ sealed partial class Studio : Form
     }
     void Sync(){
         var p=Profile;
-        var list=store.Sessions(root,p);
+        var scope=TeamScope();
+        var list=store.Sessions(root,p,scope);
         if(!list.Any(x=>x.Id==session))session="default";
         SyncMedia();
         Post(new{type="state",search=SearchState(),profiles=store.Profiles,providers=Providers.All.Select(x=>new{x.Name,x.Address,x.Group,x.Key,x.Cli,installed=x.Cli!=null&&Subscription.Locate(x.Cli)!=null,saved=x.Key&&!string.IsNullOrEmpty(store.ReadKey(p.Id,x.Address))}),index,root,session,sessions=list,
             chatOnly=store.IsChatWorkspace(root),modelConfigured=Ready(p),memory=store.Memory(root,p),
             saved=!string.IsNullOrEmpty(store.ReadKey(p.Id,p.Endpoint)),
-            messages=store.History(root,p,session)});
+            teamIds,teamLead=TeamLead, messages=store.History(root,p,session,scope)});
     }
     bool Ready(PonyProfile p){
         var provider=Providers.Find(p.Endpoint);
@@ -104,23 +105,24 @@ sealed partial class Studio : Form
                 case "discoverLocalModels":Post(new {type="localModels",services=await LocalModelDiscovery.DiscoverAsync()});return;
                 case "searchVerify":case "searchForget":await SearchAction(action,m);break;
                 case "openSearchSource":await OpenSearchSource(m);return;
-                case "chatHome":root=store.ChatWorkspace;store.LastWorkspace=null;session=store.SelectedSession(root,Profile);break;
+                case "setTeam":SetTeam(ReadTeamIds(m,allowEmpty:true));break;
+                case "chatHome":ResetTeam();root=store.ChatWorkspace;store.LastWorkspace=null;session=store.SelectedSession(root,Profile);break;
                 case "open":case "new":
                     if(action=="open"){
                         using var dialog=new FolderBrowserDialog{Description="Открыть проект",UseDescriptionForTitle=true,InitialDirectory=root};
                         if(dialog.ShowDialog(this)!=DialogResult.OK){Post(new{type="cancel"});return;}
-                        store.LastWorkspace=root=dialog.SelectedPath;session=store.SelectedSession(root,Profile);
+                        ResetTeam();store.LastWorkspace=root=dialog.SelectedPath;session=store.SelectedSession(root,Profile);
                     }
-                    if(action=="new" && store.History(root,Profile,session).Count>0){
+                    if(action=="new" && store.History(root,Profile,session,TeamScope()).Count>0){
                         var chat=new ChatSession(Guid.NewGuid().ToString("N"),"Новый чат");
-                        store.SaveSession(root,Profile,chat);session=chat.Id;store.SelectSession(root,Profile,session);
+                        store.SaveSession(root,Profile,chat,TeamScope());session=chat.Id;store.SelectSession(root,Profile,session,TeamScope());
                     }
                     break;
-                case "select":store.SelectSession(root,Profile,Get("session"));session=Get("session");break;
+                case "select":store.SelectSession(root,Profile,Get("session"),TeamScope());session=Get("session");break;
                 case "profile":
                     int id=m.GetProperty("index").GetInt32();
                     if(id<0||id>=store.Profiles.Count)return;
-                    index=id;session=store.SelectedSession(root,Profile);File.WriteAllText(data+".profile",id.ToString());break;
+                    ResetTeam();index=id;session=store.SelectedSession(root,Profile);File.WriteAllText(data+".profile",id.ToString());break;
                 case "login":
                     var cli=Providers.Find(Get("endpoint"))?.Cli??throw new ArgumentException("Выберите подписку.");
                     Subscription.Login(cli);
@@ -151,7 +153,7 @@ sealed partial class Studio : Form
                     var updated=p with{Endpoint=address,Model=provider?.Name!=null&&provider.Cli!=null?provider.Name:Get("model")};
                     store.UpdateProfile(updated);
                     if(key!="")store.SaveKey(p.Id,key,Profile.Endpoint);
-                    store.MarkConfigured(updated);if(updated!=p)session=store.SelectedSession(root,updated);
+                    store.MarkConfigured(updated);if(updated!=p){ResetTeam();session=store.SelectedSession(root,updated);}
                     break;
                 case "forget":store.ForgetKey(Profile.Id,Get("endpoint"));break;
                 case "memorySave":store.ConfigureMemory(root,Profile,m.GetProperty("enabled").GetBoolean(),m.GetProperty("recall").GetBoolean(),Get("personalization"));MemoryState();return;
@@ -159,7 +161,11 @@ sealed partial class Studio : Form
                 case "memoryDelete":store.DeleteMemory(root,Profile,Get("id"));MemoryState();return;
                 case "send":
                     if(!Ready(Profile)){Post(new{type="needsModel"});return;}
-                    if(!await SendTurn(Get("text"),m.GetProperty("web").GetBoolean(),m.TryGetProperty("recall",out var recall)&&recall.ValueKind==JsonValueKind.True))return;break;
+                    var requested=m.TryGetProperty("teamIds",out _)?ReadTeamIds(m,allowEmpty:false):Array.Empty<string>();
+                    if(!requested.SequenceEqual(teamIds,StringComparer.Ordinal))throw new ArgumentException("Состав команды изменился. Проверьте выбор участников и попробуйте снова.");
+                    bool web=m.GetProperty("web").GetBoolean(), recall=m.TryGetProperty("recall",out var r)&&r.ValueKind==JsonValueKind.True;
+                    if(teamIds.Length>0){await SendTeamTurn(Get("text"),web,recall);break;}
+                    if(!await SendTurn(Get("text"),web,recall))return;break;
                 default:return;
             }
             Sync();
@@ -173,6 +179,12 @@ sealed partial class Studio : Form
                 _=>"Не удалось выполнить запрос. Проверьте подключение, модель и доступ к проекту."}});
         }
     }
+    async Task<bool> ReviewTurn(string title,string details,CancellationToken cancel){
+        cancel.ThrowIfCancellationRequested();
+        pending=new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Post(new{type="review",title,details});
+        try{return await pending.Task.WaitAsync(cancel);}finally{pending=null;}
+    }
     async Task<bool> SendTurn(string text,bool web,bool recall=false){
         if(MicBusy)throw new ArgumentException("Остановите диктовку и проверьте текст перед отправкой.");
         if(text.Length is 0 or >24000)throw new ArgumentException("Введите до 24 000 символов.");
@@ -181,11 +193,7 @@ sealed partial class Studio : Form
         using var cts=new CancellationTokenSource();
         active=cts;
         try{
-            async Task<bool> Review(string title,string details){
-                pending=new(TaskCreationOptions.RunContinuationsAsynchronously);
-                Post(new{type="review",title,details});
-                try{return await pending.Task.WaitAsync(cts.Token);}finally{pending=null;}
-            }
+            Task<bool> Review(string title,string details)=>ReviewTurn(title,details,cts.Token);
             var prior=store.Recall(root,p,session,text,recall);
             if(prior.Count>0&&!await Review("Передать фрагменты прошлого чата?",p.Name+" · "+p.Model+" · "+p.Endpoint+"\n\n"+StudioStore.RenderExcerpts(prior)))prior=[];
             var input=store.Input(root,p,session,text,prior);

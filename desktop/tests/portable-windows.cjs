@@ -60,7 +60,7 @@ async function main() {
   await new Promise((ok,fail)=>reservation.close(err=>err?fail(err):ok()));
   const {exit:firstExit}=launch(product,{...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:`--remote-debugging-address=127.0.0.1 --remote-debugging-port=${port}`});
   console.log('Declined cleanly; checking direct Microsoft download…');
-  let browser;
+  let browser,provider; const team=require('./portable-team.cjs')();
   try {
     await consent('accept');
     console.log('Accepted consent; waiting for private runtime and application.');
@@ -92,13 +92,13 @@ async function main() {
     await waitFor(async()=>!(await settings.count()),'model picker closed');
     // Test the real new chat path without presenting a project chooser or requiring an API account.
     const received=[];const reply='Привет! Проверка памяти.';
-    const provider=createHttpServer(async (req,res)=>{
+    provider=createHttpServer(async (req,res)=>{
       if(req.method!=='POST'||req.url!=='/v1/chat/completions'){res.writeHead(404);res.end();return;}
       let body='';for await(const part of req)body+=part;
-      try{const json=JSON.parse(body);received.push(json);res.writeHead(200,{'Content-Type':'text/event-stream'});res.end('data: '+JSON.stringify({choices:[{index:0,delta:{role:'assistant',content:reply},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n');}catch{res.writeHead(400);res.end();}
+      try{const json=JSON.parse(body);received.push(json);res.writeHead(200,{'Content-Type':'text/event-stream'});res.end('data: '+JSON.stringify({choices:[{index:0,delta:{role:'assistant',content:team.answer(json)??reply},finish_reason:'stop'}],usage:{prompt_tokens:128,completion_tokens:16,total_tokens:144}})+'\n\ndata: [DONE]\n\n');}catch{res.writeHead(400);res.end();}
     });
     await new Promise((ok,fail)=>{provider.once('error',fail);provider.listen(0,'127.0.0.1',ok)});
-    try{
+    {
       const input=page.locator('.inputbar__textarea');
       await input.fill('Привет. Запомни: canterlot-042-wire');
       await page.getByRole('button',{name:'Отправить',exact:true}).click();
@@ -126,7 +126,7 @@ async function main() {
       await prefs.getByLabel('Добавить заметку').fill('Тестовая память');await prefs.getByRole('button',{name:'Сохранить заметку'}).click();
       await prefs.getByRole('button',{name:'Тестовая память'}).waitFor();await prefs.getByRole('button',{name:'Закрыть настройки'}).click();
       console.log('Passed native desktop: initial greeting preserves draft, local mock model, second-turn history, no project tools, real settings memory save.');
-    }finally{await new Promise(ok=>provider.close(ok));}
+    }
     // Test the identical launcher's cache path with an outbound firewall deny for this exact EXE; the isolated WebView2 can still serve its local page.
     // The .NET cache must be reused, without asking for another download or using a system SDK.
     console.log('Both menus passed. Checking offline cached relaunch…');
@@ -134,13 +134,16 @@ async function main() {
     const protect="New-NetFirewallRule -DisplayName '"+firewall+"' -Direction Outbound -Action Block -Program '"+product.replaceAll("'","''")+"' | Out-Null";
     await execute('powershell.exe',['-NoProfile','-Command','$ErrorActionPreference="Stop"; '+protect],{timeout:20000});
     try {
+    await team.prepare(base);
     const {exit:secondExit}=launch(product,{...env,WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:`--remote-debugging-address=127.0.0.1 --remote-debugging-port=${port}`,HTTPS_PROXY:'http://127.0.0.1:1',HTTP_PROXY:'http://127.0.0.1:1'});
     const exit=await bounded(secondExit,'cached launcher exit');
     assert.equal(exit,0,'Cached launcher failed to start');
     await waitFor(async()=>{const r=await fetch(`http://127.0.0.1:${port}/json/list`,{signal:AbortSignal.timeout(1500)}); const targets=await r.json(); return targets.filter(p=>p.type==='page' && p.url==='https://canterlot.invalid/index.html').length>=2},'second cached native editor target, without consent');
+    const secondPage=await waitFor(()=>browser.contexts().flatMap(c=>c.pages()).find(p=>p!==page && p.url()==='https://canterlot.invalid/index.html'),'cached second WebView target');
+    await team.exercise(secondPage,waitFor);
     assert.deepEqual(await fs.readdir(cache),versions,'Unexpected additional runtime cache created');
     } finally {await execute('powershell.exe',['-NoProfile','-Command',"Remove-NetFirewallRule -DisplayName '"+firewall+"' -ErrorAction Stop"],{timeout:20000});}
     console.log('Passed: declined without cache; consented and verified direct Microsoft download; cached repeat launch -> genuine WebView2; 11 selectable assistants, native profile switch, model picker, three subscription choices, cancellation. No model or login contacted.');
-  } finally { if(browser) await bounded(browser.close(),'CDP disconnect',10000); }
+  } finally { if(browser) await bounded(browser.close(),'CDP disconnect',10000); if(provider)await new Promise(ok=>provider.close(ok));await team.close(); }
 }
 main().catch(async e=>{console.error(e);await cleanup();process.exitCode=1;});

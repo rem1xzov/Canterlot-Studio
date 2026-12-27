@@ -13,6 +13,12 @@ if(args.Length>0 && args[0]=="child"){
     if(args[1]=="stop"){await Task.Delay(Timeout.Infinite);return 1;}
     Emit(new{type="status",text="Работаю"});Emit(new{type="delta",text="<th"});Emit(new{type="delta",text="ink>private</think>hello\n"});
     const string id="8f27682ffb1b42b398578202b88a37ea";
+    if(args[1] is "approve" or "reject"){
+        const string readId="f304be65751642e59852443ecb2f674f";
+        Emit(new{type="tool",id=readId,name="file_read",args=new{path="demo.txt"}});
+        var read=JsonDocument.Parse(Console.ReadLine()!).RootElement;
+        if(read.GetProperty("id").GetString()!=readId || read.GetProperty("error").GetBoolean())return 12;
+    }
     Emit(new{type="tool",id,name="file_write",args=new{path="demo.txt",content="changed"}});
     var r=JsonDocument.Parse(Console.ReadLine()!).RootElement;
     if(r.GetProperty("id").GetString()!=id||r.GetProperty("error").GetBoolean()!=(args[1]!="approve"))return 11;
@@ -34,15 +40,36 @@ try{
   await File.WriteAllTextAsync(path,"external edit");
   r=await Run("file_write",new{path="demo.txt",content="overwrite",overwrite=true});Check(r.Error&&File.ReadAllText(path)=="external edit","stale base refused before review");
   await Run("file_read",new{path="demo.txt"});
-  var conflict=new WorkspaceTools(root,data,(_,_)=>{File.WriteAllText(path,"during review");return Task.FromResult(true);});r=await conflict.RunAsync("file_write",J(new{path="demo.txt",content="proposed",overwrite=true}),default);Check(r.Error&&File.ReadAllText(path)=="during review","post-review stale write refused");
+  int conflictReviews=0;
+  var conflict=new WorkspaceTools(root,data,(_,_)=>{conflictReviews++;File.WriteAllText(path,"during review");return Task.FromResult(true);});
+  r=await conflict.RunAsync("file_write",J(new{path="demo.txt",content="blind",overwrite=true}),default);Check(r.Error&&conflictReviews==0&&File.ReadAllText(path)=="external edit","new agent cannot blindly overwrite existing file");
+  await conflict.RunAsync("file_read",J(new{path="demo.txt"}),default);r=await conflict.RunAsync("file_write",J(new{path="demo.txt",content="proposed",overwrite=true}),default);Check(r.Error&&conflictReviews==1&&File.ReadAllText(path)=="during review","post-review stale write refused");
   foreach(var name in new[]{"../outside",".git/config","keys.pem","auth.json","AUX.txt","x:b"}){var previous=reviews;r=await Run("file_write",new{path=name,content="x"});Check(r.Error&&reviews==previous,"restricted path: "+name);}
   await File.WriteAllTextAsync(Path.Combine(root,"a.txt"),"alpha\nbeta\ngamma");
   r=await Run("file_read",new{path="a.txt",offset=1,limit=1});Check(!r.Error&&r.Text.Contains("2: beta")&&!r.Text.Contains("gamma"),"bounded page");
+  static string? Next(ToolResult page){const string mark="; дальше: cursor=\"";int start=page.Text.LastIndexOf(mark,StringComparison.Ordinal);if(start<0)return null;start+=mark.Length;return page.Text[start..page.Text.IndexOf('"',start)];}
+  await File.WriteAllTextAsync(Path.Combine(root,"pages.txt"),"one\ntwo\nthree\nfour\nfive");
+  string? nextPage=null;int row=0;
+  foreach(string expected in new[]{"one","two","three","four","five"}){
+      r=await Run("file_read",new{path="pages.txt",limit=1,cursor=nextPage});row++;
+      Check(!r.Error && r.Text.Contains(row+": "+expected+"\n") && ((nextPage=Next(r))!=null)==(row<5),"legitimate page "+row);
+  }
+  r=await Run("file_read",new{path="pages.txt",limit=1,cursor="4"});Check(r.Error,"replayed cursor refused");
+  nextPage=Next(await Run("file_read",new{path="pages.txt",limit=1}));
+  await File.AppendAllTextAsync(Path.Combine(root,"pages.txt"),"!");
+  r=await Run("file_read",new{path="pages.txt",limit=1,cursor=nextPage});Check(r.Error,"stale cursor refused after external change");
+  r=await Run("file_read",new{path="pages.txt",limit=1});Check(!r.Error && Next(r)!=null,"fresh version may restart at offset zero");
+  r=await Run("file_read",new{path="demo.txt",limit=1,cursor=Next(r)});Check(r.Error,"unissued cursor refused for another path");
+  await File.WriteAllTextAsync(Path.Combine(root,"long.txt"),new string('x',6581)+"🐎"+new string('y',800));
+  r=await Run("file_read",new{path="long.txt"});nextPage=Next(r);
+  var secondPage=await Run("file_read",new{path="long.txt",cursor=nextPage});
+  Check(!r.Error && nextPage!=null && !secondPage.Error && !r.Text.Contains('�') && secondPage.Text.Contains("🐎"),"long line resumes without splitting surrogate");
   r=await Run("workspace_list_files",new{});Check(!r.Error&&r.Text.Contains("a.txt")&&r.Text.Contains("demo.txt"),"workspace list");
   if(!OperatingSystem.IsWindows()){File.CreateSymbolicLink(Path.Combine(root,"link"),path);r=await Run("file_read",new{path="link"});Check(r.Error,"symlink refused");}
   r=await Run("file_write",new{path="new.txt",content="sentinel-secret-value"});Check(r.Error&&!File.Exists(Path.Combine(root,"new.txt")),"key not written");
   permit=false;r=await Run("bash",new{command="echo safe"});Check(r.Error&&!r.Executed,"unapproved command not started");
   permit=true;r=await Run("bash",new{command="echo safe"});Check(!r.Error&&r.Executed&&r.Text.Contains("safe"),"approved local shell, bounded streams");
+  int beforeShellWrite=reviews;r=await Run("file_write",new{path="a.txt",content="changed",overwrite=true});Check(r.Error&&reviews==beforeShellWrite,"executed shell invalidates prior read observations");
   // Exercise the real transport/protocol with a deterministic child, independently of optional network/upstream.
   Environment.SetEnvironmentVariable("CANTERLOT_FORBIDDEN_TEST","do not forward");
   // Framework-dependent test apphost needs its private dotnet location; use absolute dotnet + dll instead.
