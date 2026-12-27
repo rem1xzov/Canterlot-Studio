@@ -39,13 +39,28 @@ internal sealed class PortableUpdater(HttpClient http, string launcher, string c
         var key=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path.ToUpperInvariant())));
         using var gate=new Semaphore(1,1,@"Local\Canterlot-Update-"+key);
         if(!gate.WaitOne(0))throw new InvalidOperationException("Другое окно уже обновляет приложение.");
+        string? scratch=null,stage=null,backup=null;
         var stem=Path.Combine(dir,".canterlot-update-"+Guid.NewGuid().ToString("N"));
-        var stage=stem+".download";var backup=stem+".previous.exe";
+
         bool replaced=false;bool ready=false;string? beforeDigest=null;
         try{
             var before=PortableLauncherPath.Inspect(path);
             var digest=originalDigest??before.Digest;beforeDigest=digest;
             CheckIdentity(before,from,cacheId,digest);
+            // File.Replace requires the same volume. Keep transient files out of Downloads.
+            var cache=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Canterlot Studio","Updates");
+            if(string.Equals(Path.GetPathRoot(cache),Path.GetPathRoot(dir),StringComparison.OrdinalIgnoreCase)){
+                Directory.CreateDirectory(cache);
+                PackageTree.NoLinks(cache);
+                stem=Path.Combine(cache,Path.GetFileName(stem));
+            }else{
+                Directory.CreateDirectory(stem);
+                PackageTree.NoLinks(stem);
+                File.SetAttributes(stem,File.GetAttributes(stem)|FileAttributes.Hidden);
+                scratch=stem;
+                stem=Path.Combine(scratch,"update");
+            }
+            stage=stem+".download";backup=stem+".previous.exe";
             await new ReleaseFeed(http).Download(offer,stage,ct);
             var next=PortableLauncherPath.Inspect(stage,exe:false);
             var nextId=next.Id;
@@ -86,12 +101,13 @@ internal sealed class PortableUpdater(HttpClient http, string launcher, string c
             }
         }finally{
             // Content, chats and credentials are never touched. Keep the backup on any uncertain outcome.
-            if(!replaced)TryDelete(stage);
+            if(!replaced && stage!=null)TryDelete(stage);
             if(ready && File.Exists(backup)){
                 // Do not delete an unexpectedly changed backup after launch.
                 try{CheckIdentity(PortableLauncherPath.Inspect(backup),from,cacheId,originalDigest??beforeDigest!);TryDelete(backup);}
                 catch(Exception e)when(e is IOException or InvalidDataException or UnauthorizedAccessException or BadImageFormatException){}
             }
+            if(scratch!=null)try{Directory.Delete(scratch,false);}catch(IOException){}catch(UnauthorizedAccessException){}
             gate.Release();
         }
     }

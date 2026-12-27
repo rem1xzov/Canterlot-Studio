@@ -83,7 +83,13 @@ internal static class PortableCases
                 await Reject(()=>Run(bad,id),"original EXE locked against replacement");
             await Reject(()=>Run(bad,id),"new launch fails readiness");
             Check(File.ReadAllBytes(target).SequenceEqual(old),"old executable restored byte-for-byte; original path unchanged");
+            using var watcher=new FileSystemWatcher(temp.FullName,".canterlot-update-*");
+            var siblings=new System.Collections.Concurrent.ConcurrentQueue<string>();
+            watcher.Created+=(_,e)=>{if(e.Name!=null && (e.Name.EndsWith(".exe")||e.Name.EndsWith(".download")))siblings.Enqueue(e.Name);};
+            watcher.EnableRaisingEvents=true;
             await Run(real,id);
+            watcher.EnableRaisingEvents=false;
+            Check(siblings.IsEmpty,"no temporary download or second EXE next to launcher during update");
             Check(File.ReadAllBytes(target).SequenceEqual(real),"verified exact release EXE activated at original renamed path; real WebView signaled ready");
             Check(File.ReadAllText(marker)=="keep" && temp.GetFiles().Length==2,"surrounding user data retained; no staging leftovers");
         }finally{temp.Delete(true);}
