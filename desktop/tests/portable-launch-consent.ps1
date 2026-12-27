@@ -37,5 +37,29 @@ $id=if($Choice -eq 'accept'){'6'}else{'7'}
 $condition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty,$id)
 $button=$window.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$condition)
 if(!$button){throw "Runtime consent button $id not found"}
-$button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+# Legacy Win32 message-box buttons may advertise no InvokePattern through UIA. Use the
+# same real control by native HWND, verifying the dialog, control ID, and owner PID first.
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class CanterlotConsentWindow {
+ [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr dialog, int id);
+ [DllImport("user32.dll")] public static extern int GetDlgCtrlID(IntPtr control);
+ [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr handle, out uint pid);
+ [DllImport("user32.dll", SetLastError=true)] [return: MarshalAs(UnmanagedType.Bool)]
+ public static extern bool PostMessage(IntPtr handle, uint msg, IntPtr wparam, IntPtr lparam);
+}
+'@
+$dialogHwnd=[IntPtr]::new($window.Current.NativeWindowHandle)
+$buttonHwnd=[CanterlotConsentWindow]::GetDlgItem($dialogHwnd,[int]$id)
+[uint32]$ownerPid=0
+[uint32]$dialogOwner=0
+[void][CanterlotConsentWindow]::GetWindowThreadProcessId($dialogHwnd,[ref]$dialogOwner)
+[void][CanterlotConsentWindow]::GetWindowThreadProcessId($buttonHwnd,[ref]$ownerPid)
+if($buttonHwnd -eq [IntPtr]::Zero -or $dialogOwner -ne $window.Current.ProcessId -or $ownerPid -ne $dialogOwner -or [CanterlotConsentWindow]::GetDlgCtrlID($buttonHwnd) -ne [int]$id -or $button.Current.Name -cne $(if($Choice -eq 'accept'){'Yes'}else{'No'})){throw 'Consent button does not belong to the verified launcher.'}
+# WM_COMMAND with BN_CLICKED (high word zero), verified ID and real button HWND is the same
+# notification a legacy button sends on a click. It does not depend on dialog focus.
+# Post asynchronously: accepting may enter the downloader while the test waits.
+if(![CanterlotConsentWindow]::PostMessage($dialogHwnd,0x0111,[IntPtr]::new([int]$id),$buttonHwnd)){throw 'Clicking the runtime consent button failed.'}
+
 "Clicked runtime consent: $Choice"
