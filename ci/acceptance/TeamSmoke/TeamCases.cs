@@ -85,6 +85,17 @@ static class TeamCases
         },statuses.Add,ct);
         Check(!partial.Complete&&stages.First().MemberId==Leader&&stages.Last().Phase=="synthesize"&&statuses.Any(s=>s.MemberId==Rainbow&&s.Status=="failed"),"Member failure disappeared or reran");
         Check(!partial.Text.Contains("sensitive exception marker")&&!statuses.Any(s=>s.Detail.Contains("sensitive exception marker")),"Raw exception leaked");
+        var recovery=new List<TeamCall>();
+        var resumed=await TeamOrchestrator.RunAsync([Leader,Rainbow,"sunset-shimmer",Qa],Query,(c,_)=>{
+            recovery.Add(c);
+            if(c.MemberId=="sunset-shimmer")throw new IOException("private marker");
+            return Task.FromResult("done");
+        },_=>{},ct);
+        Check(recovery.Select(x=>x.MemberId).SequenceEqual([Leader,Rainbow,"sunset-shimmer",Rainbow,Qa,Leader])
+            && recovery[3].Prompt.Contains("Missing reports: sunset-shimmer") && !recovery[3].Prompt.Contains("private marker")
+            && !resumed.Complete,"Bounded fallback, redaction and partial status");
+        Check(stages.Single(x=>x.MemberId==Qa).Stage=="test","QA permissions escalated on writer failure");
+        Console.WriteLine("PASS one alternate writer before QA, failure retained and redacted");
         using var cancel=CancellationTokenSource.CreateLinkedTokenSource(ct);int entries=0;bool stopped=false;
         try{await TeamOrchestrator.RunAsync(All,Query,async(c,t)=>{entries++;if(entries==2){cancel.Cancel();await Task.Delay(Timeout.Infinite,t);}return "Plan";},_=>{},cancel.Token);}
         catch(OperationCanceledException) when(cancel.IsCancellationRequested){stopped=true;}

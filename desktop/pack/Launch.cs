@@ -8,8 +8,8 @@ using System.Security.Cryptography;
 using System.Windows.Forms;
 [assembly:AssemblyTitle("Canterlot Studio")]
 [assembly:AssemblyProduct("Canterlot Studio")]
-[assembly:AssemblyVersion("0.5.0.0")]
-[assembly:AssemblyFileVersion("0.5.0.0")]
+[assembly:AssemblyVersion("0.5.1.0")]
+[assembly:AssemblyFileVersion("0.5.1.0")]
 class Launch {
  static bool Ready(string app){
   var runtime=Path.Combine(app,"runtime");

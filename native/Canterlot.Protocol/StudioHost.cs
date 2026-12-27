@@ -69,6 +69,7 @@ public sealed class StudioHost
                             onEvent("tool",name);
                             result=await tools.RunAsync(name,args,deadline.Token);
                             team?.NoteToolResult(name,result.Text,result.Error,result.Executed);
+                            team?.Record(name,args,redact.Clean(result.Text),result.Error,result.Executed);
                             if(result.Snapshot!=null||result.Executed&&!result.Error)recent.Clear();
                             else if(result.Error||name is "grep" or "glob" or "workspace_list_files" or "file_read"){
                                 var signature=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(

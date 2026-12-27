@@ -30,6 +30,24 @@ public sealed class TeamContext
     public string Coordinator { get; }
     internal bool IsWorker => Phase == "work" || Stage == "test";
     int saves, commands;
+    readonly List<string> facts = new();
+    internal IReadOnlyList<string> Facts => facts;
+    internal void Record(string tool,JsonElement args,string output,bool error,bool executed)
+    {
+        string? fact=null;
+        if(!error && tool is ("file_write" or "str_replace_editor") && output.StartsWith("Сохранено: ",StringComparison.Ordinal))
+            fact="saved "+output["Сохранено: ".Length..].Trim();
+        if(!error && tool=="file_read" && args.TryGetProperty("path",out var path))
+            fact="read "+path.GetString();
+        if(tool=="bash" && executed && args.TryGetProperty("command",out var command))
+            fact=(error?"failed ":"ran OK ")+(command.GetString() switch {
+                "npm test"=>"npm test","node --test"=>"node --test","node report.js"=>"node report.js",_=>"other command"});
+        if(fact==null)return;
+        if(fact.Length>100)fact=fact[..100];
+        if(facts.Contains(fact)&&fact.StartsWith("read "))return;
+        if(facts.Count==16)facts.RemoveAt(0);
+        facts.Add(fact);
+    }
     public int ConfirmedSaves => Volatile.Read(ref saves);
     public int LaunchedCommands => Volatile.Read(ref commands);
     internal void NoteToolResult(string name,string output,bool failed,bool executed)

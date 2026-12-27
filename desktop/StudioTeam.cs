@@ -52,6 +52,9 @@ sealed partial class Studio
         Providers.RequireKey(provider,key??"",false);
         var history=store.RecentHistory(workspace,route,sid,scope).Select(h=>(h.Role,h.Text)).ToArray();
         var runId=Guid.NewGuid().ToString("N");var turns=ids.Length==1?1:ids.Length+1;
+        var fallback=turns<TeamOrchestrator.MaxStageCalls && ids.Length>1 &&
+            ids.Count(id=>id!=lead && new TeamContext(ids,id,"work").Stage=="implement")>1;
+        if(fallback)turns++;
         string Name(string id)=>CharacterVoice.ById(id)!.Russian;
         var roster=string.Join(", ",ids.Select(Name));
         using var cts=new CancellationTokenSource(TeamOrchestrator.Deadline);active=cts;
@@ -66,6 +69,7 @@ sealed partial class Studio
         try{
             if(!await ReviewTurn("Запустить выбранную команду?",
                 $"Координатор: {Name(lead)}\nУчастники ({ids.Length}): {roster}\nПроект: {workspace}\nМодель для всех: {route.Model}\nАдрес: {route.Endpoint}\n\n"+
+                (fallback?"При сбое возможен один дополнительный этап у другого разработчика. ":"")+
                 $"До {turns} этапов работы. На этапе может быть несколько запросов к модели; каждый оплачивается по вашему тарифу. "+
                 "Участники видят задачу, итоги предыдущих этапов и недавнюю историю только этого состава. Они могут читать выбранный проект. Каждая предлагаемая правка или команда потребует отдельного подтверждения. Остановка не отменяет уже принятые действия.",cts.Token))
                 throw new ArgumentException("Запуск команды отменён. Запрос модели не отправлялся.");
