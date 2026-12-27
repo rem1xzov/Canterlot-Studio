@@ -4,9 +4,9 @@ The MIT LICENSE is for original Canterlot Studio UI, adapters, tests and tooling
 
 The pinned [ConexyAI source](https://github.com/rem1xzov/ConexyAI/tree/ad30a756dcbf4645275d90815432a26a42fbe92b) is separate. This repository provides no new rights to its code; owner authorization is required to redistribute its compiled portions. The local build derives its source from the separately authorized exact checkout. The desktop/web directory includes adapted ConexyAI frontend components and styles from the same revision. The engine is built separately. Official trademark and character-art rights are not granted here.
 
-## Windows portable EXE (0.3.0)
+## Windows portable EXE (0.4.1)
 
-The EXE bundles .NET 10 shared frameworks and host files with LICENSE.txt and ThirdPartyNotices.txt under runtime. WebView2 Runtime is provided by the system. See desktop/assets/licenses for the WebView2 SDK and frontend notices. The bundled Harmony portrait sheet is fan artwork, excluded from the MIT grant. The application stores its unpacked files under the current Windows user profile.
+The EXE contains the application and its framework-dependent apphost, not the Microsoft shared frameworks. After explicit first-run consent the launcher downloads the pinned official .NET 10 Desktop and ASP.NET Core archives directly from Microsoft, verifies SHA-256, preserves their notices and unpacks a private runtime cache. This is not a republication of the shared-framework binaries. Read the separate Microsoft terms: https://github.com/dotnet/core/blob/main/license-information-windows.md . WebView2 Runtime is provided by the system. See desktop/assets/licenses for the WebView2 SDK and frontend notices. The bundled Harmony portrait sheet is fan artwork, excluded from the MIT grant. The application stores its unpacked files under the current Windows user profile.
 
 ## Legacy Windows ZIP (0.2.x)
 
