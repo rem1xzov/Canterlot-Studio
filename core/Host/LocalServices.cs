@@ -78,6 +78,7 @@ internal static class LocalServices
             if(team!=null && !team.IsWorker && team.Stage is ("plan" or "review"))
                 prompt="You are the coordinator of a local software team. Plan or review the user's task accurately using the available project reads. Your own read-only stage cannot verify another worker's actions unless you inspect evidence. Do not equate this stage's lack of writes with no changes to the project.";
             if(!chat) prompt+="\n"+ToolGuide;
+            if(!chat && team==null && stage=="single") prompt+="\nBefore coding, map distinct requested behaviors and edge cases to observable checks. For multi-step work use the existing todo_write checklist; each item describes an outcome, not just an edit. On simple work do not add a planning round. Mark an item complete only with evidence, and report untested requirements separately.";
             if (voice != null) prompt += "\n" + voice.Guidance;
             prompt += chat ? "\nChat only: answer conversationally. No project operations or claims of execution." :
                 stage == "plan" ? "\nRead-only planning stage. Inspect the provided project and return a plan. Do not claim to implement it." :

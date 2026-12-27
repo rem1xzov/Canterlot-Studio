@@ -53,6 +53,9 @@ function Studio(){
   function receive({data:m}){
    if(m.type==='teamProgress'){
     const next=addTeamEvent(teamRunRef.current,m);if(next!==teamRunRef.current){track(next);notify('')}
+   }else if(m.type==='teamFinished'){
+    const t=teamRunRef.current
+    if(t&&t.id===m.runId&&!t.end&&typeof m.complete==='boolean')track({...t,end:m.complete?'done':'partial'})
    }else if(m.type==='event'){
     if(m.kind==='delta')chunk(v=>v+m.value)
     else notify(m.value)

@@ -28,26 +28,60 @@ public sealed class TeamContext
     public string MemberId { get; }
     public string Phase { get; }
     public string Coordinator { get; }
-    internal bool IsWorker => Phase == "work" || Stage == "test";
+    internal bool IsWorker => Phase is "work" or "recover" || Stage == "test";
     internal HashSet<string> Refusals { get; set; } = new(StringComparer.Ordinal);
     internal bool TestsPassed { get; private set; }
     internal bool Partial { get; set; }
+    internal bool FailedCommand => CommandStatus.Any(pair=>!pair.Value);
+    // Per-stage last outcome per exact command. Keep only a digest (not command text)
+    // so opaque/credential-bearing shell strings never enter a peer prompt or chat.
+    internal Dictionary<string,bool> CommandStatus {get;}=new(StringComparer.Ordinal);
+    internal HashSet<string> FailedSuites {get;}=new(StringComparer.Ordinal);
+    internal string? PassedSuite {get;private set;}
+    internal bool HasCommand => sawCommand;
+    bool sawCommand;
+    internal HashSet<string> FailedEdits { get; } = new(PathComparer);
+    internal HashSet<string> SavedPaths { get; } = new(PathComparer);
+    internal static StringComparer PathComparer => OperatingSystem.IsWindows()?StringComparer.OrdinalIgnoreCase:StringComparer.Ordinal;
+    static string? RelativePath(JsonElement args) => args.TryGetProperty("path",out var p) && p.ValueKind==JsonValueKind.String &&
+        p.GetString() is {Length:>0 and <=1024} path ? path.Replace('\\','/') : null;
+    // Technical specialists eligible for a general implementation handoff. Do not silently
+    // grant implementation rights to QA, documentation, planning or security specialists.
+    internal static bool BackupWriter(string id)=>id is "rainbow-dash" or "sunset-shimmer" or "applejack" or "starlight-glimmer" or "rarity";
+    internal bool Replaces(string id)=>MemberId!=id && (BackupWriter(MemberId) || MemberId=="princess-celestia");
     int saves, commands;
     readonly List<string> facts = new();
     internal IReadOnlyList<string> Facts => facts;
     internal void Record(string tool,JsonElement args,string output,bool error,bool executed)
     {
         string? fact=null;
-        if(!error && tool is ("file_write" or "str_replace_editor"))TestsPassed=false;
-        if(tool=="bash" && executed)
-            TestsPassed=!error && args.TryGetProperty("command",out var cmd) &&
-                cmd.GetString()?.Trim() is ("npm test" or "node --test" or "dotnet test" or "pytest" or "cargo test" or "go test ./...");
+        if(tool is "file_write" or "str_replace_editor"){
+            if(RelativePath(args) is { } path){
+                if(error) FailedEdits.Add(path);
+                else if(output.StartsWith("Сохранено: ",StringComparison.Ordinal)){
+                    TestsPassed=false; PassedSuite=null; FailedEdits.Remove(path); SavedPaths.Add(path);
+                    foreach(var prior in CommandStatus.Where(pair=>pair.Value).Select(pair=>pair.Key).ToArray())CommandStatus.Remove(prior);
+                }
+            }
+        }
+        if(tool=="bash" && executed){
+            sawCommand=true;
+            bool knownSuite=ProjectTestCommand.TryIdentify(args,out string suite);
+            if(error && knownSuite)FailedSuites.Add(suite);
+            if(args.TryGetProperty("command",out var c) && c.ValueKind==JsonValueKind.String){
+                var identity=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(c.GetString()!)));
+                CommandStatus[identity]=!error && (!knownSuite || ProjectTestCommand.Passed(args,output,error,executed));
+            }
+            TestsPassed=ProjectTestCommand.Passed(args,output,error,executed);
+            PassedSuite=TestsPassed?suite:null;
+            if(TestsPassed)FailedSuites.Remove(suite);
+        }
         if(!error && tool is ("file_write" or "str_replace_editor") && output.StartsWith("Сохранено: ",StringComparison.Ordinal))
             fact="saved "+output["Сохранено: ".Length..].Trim();
-        if(!error && tool=="file_read" && args.TryGetProperty("path",out var path))
-            fact="read "+path.GetString();
+        if(!error && tool=="file_read" && args.TryGetProperty("path",out var readPath) && readPath.ValueKind==JsonValueKind.String)
+            fact="read "+readPath.GetString();
         if(tool=="bash" && executed && args.TryGetProperty("command",out var command))
-            fact=(error?"failed ":"ran OK ")+(command.GetString() switch {
+            fact=(error?"failed ":"ran OK ")+((command.ValueKind==JsonValueKind.String?command.GetString():"") switch {
                 "npm test"=>"npm test","node --test"=>"node --test","node report.js"=>"node report.js",_=>"other command"});
         if(fact==null)return;
         if(fact.Length>100)fact=fact[..100];
@@ -62,11 +96,13 @@ public sealed class TeamContext
         if(!failed && name is ("file_write" or "str_replace_editor") && output.StartsWith("Сохранено: ",StringComparison.Ordinal)) Interlocked.Increment(ref saves);
         if(name=="bash" && executed) Interlocked.Increment(ref commands);
     }
-    internal bool Advisory => !Roles[MemberId].CanImplement;
+    internal bool Advisory => Phase!="recover" && !Roles[MemberId].CanImplement;
     // In a subset lacking Celestia the first selected character doubles as lead. A technical
     // lead can perform her part during the first turn; synthesis is always read-only.
     public string Stage => Phase switch {
         "synthesize" => "review",
+        "recover" => "implement",
+        "recheck" => "test",
         _ when MemberId == "fluttershy" => "test",
         "plan" when MemberId == "princess-celestia" || Advisory => "plan",
         "plan" => "implement",
@@ -91,6 +127,8 @@ public sealed class TeamContext
             "solo" => MemberIds.Count == 1 && memberId == Coordinator,
             "plan" or "synthesize" => MemberIds.Count > 1 && memberId == Coordinator,
             "work" => MemberIds.Count > 1 && memberId != Coordinator,
+            "recover" => MemberIds.Count > 1 && (BackupWriter(memberId) || memberId=="princess-celestia"),
+            "recheck" => MemberIds.Count > 1 && memberId=="fluttershy",
             _ => false
         })) throw new ArgumentException("Недопустимый этап или участник команды.");
         MemberId = memberId; Phase = phase;
@@ -109,6 +147,8 @@ public sealed class TeamContext
                 "plan" when Stage == "implement" => "Act as coordinator and perform your own specialization where necessary; leave a short plan and focused briefs for the selected specialists.",
                 "plan" => "Plan the task, assigning concrete responsibilities to selected specialists. This phase is read-only.",
                 "synthesize" => "Read the team reports, check project evidence if useful, and give the user one concise result in their language. Explicitly identify failed, unverified or unfinished work. Do not edit.",
+                "recover" => "You temporarily own a failed implementation. Read actual files first. Repair only the original requested work. Do not repeat a denied action or overwrite unrelated edits.",
+                "recheck" => "Independently verify the replacement implementation against the original requirements and edge cases.",
                 "solo" => "You are the sole selected specialist. Complete the user's task within the available tools.",
                 _ => "As a distinct worker, complete only your share of the user's task. Leave a short handoff with the changes, file names, verification and unresolved issues."
             });

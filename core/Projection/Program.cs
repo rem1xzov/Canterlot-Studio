@@ -15,10 +15,16 @@ internal static class Program
         ["ConexyAI/ConexyAI.csproj"] = [("<TargetFramework>", "<OutputType>Library</OutputType>\n        <IsPublishable>false</IsPublishable>\n        <TargetFramework>")],
         ["ConexyAI/Service/ConexyAgentRunner.cs"] = [("    internal bool IsToolAllowed(string tool) =>",
             "    // The local host is a further restriction, never a grant outside the upstream profile.\n    public string? LocalWorkerGuidance { get; init; }\n    public bool LocalWorkerMayWrite { get; init; }\n    public Func<string, bool>? LocalCapability { get; init; }\n    public Func<LlmToolCall, CancellationToken, Task<ConexyToolResult>>? LocalDispatch { get; init; }\n    internal bool IsToolAllowed(string tool) =>\n        LocalCapability != null && tool != Expand && !LocalCapability(tool) ? false :"),
+            // Preserve model-report provenance separately from the original runner's synthetic final notes.
+            ("    public TurnResult? LastOutcome { get; private set; }","    public bool LocalHasFinalReport { get; private set; }\n    public TurnResult? LastOutcome { get; private set; }"),
+            ("        LastOutcome = null;", "        LocalHasFinalReport = false;\n        LastOutcome = null;"),
+            ("                var finalAnswer = AppendNote(answer, JoinNotes(turnNotes));", "                LocalHasFinalReport = !string.IsNullOrWhiteSpace(finalText) && llmTurn.FinishReason is (\"stop\" or \"end_turn\" or null);\n                var finalAnswer = AppendNote(answer, JoinNotes(turnNotes));"),
             // Prefetch was ordered before batch de-dup and loop checks upstream. Local side effects must stay behind both.
             ("if (pages.Count < 2)", "if (LocalDispatch is not null || pages.Count < 2)"),
             ("if (reads.Count < 2)", "if (LocalDispatch is not null || reads.Count < 2)")],
         ["ConexyAI/Service/ConexyAgentRunner.Worker.cs"] = [("new(\"system\", system),", "new(\"system\", LocalWorkerGuidance ?? system),"),
+            // A local worker has its own accurate desktop ToolGuide; do not also inject server-only sandbox/background instructions.
+            ("if (AgentToolCatalog.GuidanceFor(AdvertisedToolNames(_tools))", "if (LocalWorkerGuidance is null && AgentToolCatalog.GuidanceFor(AdvertisedToolNames(_tools))"),
             ("if (_tools.Count > 0 && !noWorkNudged", "if ((LocalWorkerGuidance is null || LocalWorkerMayWrite) && _tools.Count > 0 && !noWorkNudged"),
             ("answer.Append(ExtractTextContent(turn.Message));","if (LocalWorkerGuidance is not null && (string.IsNullOrWhiteSpace(ExtractTextContent(turn.Message)) || turn.FinishReason is not (\"stop\" or null or \"end_turn\") || (workerFiles.Count==0 && ClaimsEdits(ExtractTextContent(turn.Message))))) throw new System.IO.InvalidDataException(\"Local worker result was incomplete.\");\n                answer.Append(ExtractTextContent(turn.Message));")],
         ["ConexyAI/Service/ConexyAgentRunner.Dispatch.cs"] = [("            var root = doc.RootElement;",

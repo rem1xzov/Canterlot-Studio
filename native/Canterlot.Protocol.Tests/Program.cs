@@ -31,6 +31,7 @@ if(args.Length>0 && args[0]=="child"){
 }
 var root=Directory.CreateTempSubdirectory("canterlot-cs-tests-").FullName;int count=0;
 void Check(bool ok,string name){if(!ok)throw new Exception(name);Console.WriteLine("PASS "+name);count++;}
+VerificationCases.Run(Check);
 var data=new VisibleText("sentinel-secret-value");string stream="";var vs=new VisibleStream(data,s=>stream+=s);vs.Append("public\n<th");vs.Append("ink>private\nline</think>safe\n");vs.Append("sentinel-se");vs.Append("cret-value\n");vs.Append("-----BEGIN TEST PRIVATE KEY-----\nsecret-line\n-----END TEST PRIVATE KEY-----\n");vs.Finish();
 Check(stream=="public\nsafe\n[redacted]\n","public text filter removes split tags, secret and multiline private material");
 bool permit=false;var reviews=0;string detail="";
@@ -107,10 +108,10 @@ try{
   Check(partialEvent&&partial.Contains("Неполный результат")&&!partial.Contains("private failure")&&File.ReadAllText(path)=="changed","partial save retained and failure redacted");
   var schedule=new List<TeamStep>();
   var adaptive=await TeamOrchestrator.RunAsync(["princess-celestia","rainbow-dash","fluttershy"],"Implement the requested change",(call,_)=>{
-    if(call.Stage=="implement")call.Context.Record("bash",J(new{command="node --test"}),"exit 0",false,true);
+    if(call.Stage=="implement")call.Context.Record("bash",J(new{command="node --test"}),"exit 0\n# tests 1\n# suites 0\n# pass 1\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n",false,true);
     return Task.FromResult("done");
   },schedule.Add,default);
-  Check(adaptive.Complete&&adaptive.Calls==2&&schedule.Any(s=>s.Status=="skipped"&&s.MemberId=="fluttershy"),"adaptive team reuses verified check");
+  Check(adaptive.Complete&&adaptive.Calls==4&&schedule.Any(s=>s.Status=="completed"&&s.MemberId=="fluttershy"),"selected QA gets independent edge-check turn");
   using(var c=new CancellationTokenSource(350)){try{await Child("stop").RunAsync(root,"http://localhost/v1","mock","sentinel-secret-value","0","test",h,(_,_)=>Task.FromResult(false),(_,_)=>{},c.Token);throw new Exception("Stop did not cancel");}catch(OperationCanceledException){Check(c.IsCancellationRequested,"Stop breaks blocked host");}}
   Console.WriteLine($"{count} checks passed.");return 0;
 }finally{Directory.Delete(root,true);}

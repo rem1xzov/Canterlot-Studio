@@ -104,7 +104,7 @@ internal static class Program
             var bus=new ToolPipe(Emit,team?.IsWorker==true,team==null && stage=="single");
             using var http=new HttpClient(new BoundedTransport(uri,bus,new SocketsHttpHandler{AllowAutoRedirect=false,UseProxy=false,UseCookies=false,ConnectTimeout=TimeSpan.FromSeconds(15),MaxResponseHeadersLength=32}));
             var routes=LocalServices.Routes(uri,model,key);
-            var llm=new ConexyLlmClient(http,NullLogger<ConexyLlmClient>.Instance,Options.Create(new AiUpstreamOptions()),hub,routes);
+            var llm=new LocalModelView(new ConexyLlmClient(http,NullLogger<ConexyLlmClient>.Instance,Options.Create(new AiUpstreamOptions()),hub,routes));
             var pump=Task.Run(async ()=>{
                 try {
                     while(!cts.IsCancellationRequested)
@@ -117,10 +117,11 @@ internal static class Program
                     }
                 } catch { cts.Cancel(); }
             });
+            var todos=new ConexyTodoService(hub, NullLogger<ConexyTodoService>.Instance);
             var runner=new ConexyAgentRunner(
                 LocalServices.Workspace(scratch,bus.Snapshots),LocalServices.Closed<IConexyVisionService>(),llm,
                 LocalServices.Closed<IConexyGitHubService>(),LocalServices.Closed<IConexyEditorService>(),
-                LocalServices.Closed<IConexyBashService>(),new ConexyTodoService(hub, NullLogger<ConexyTodoService>.Instance),
+                LocalServices.Closed<IConexyBashService>(),todos,
                 LocalServices.Closed<IWebSearchService>(),hub,
                 LocalServices.Closed<IDangerousCommandClassifier>(),LocalServices.Closed<ICommandApprovalClassifier>(),
                 LocalServices.Closed<IPendingActionService>(),LocalServices.Budget(bus.Meter),LocalServices.History(voice,history,preference,stage,chat,picture,team),
@@ -148,14 +149,28 @@ internal static class Program
                 var workerAnswer=await runner.RunWorkerAsync(job,identity,brief,cts.Token,
                     preset:team.Advisory && team.Stage!="test" ? WorkerPreset.Reviewer : WorkerPreset.Default);
                 cts.Token.ThrowIfCancellationRequested();
+                if(bus.StrategyStalled){Emit(new{type="error",outcome="strategy_stalled"});return 2;}
                 Emit(new {type="done",text=workerAnswer,status="completed"});
                 return 0;
             }
             var context=new ConversationContext(job.TaskId,job.ChatId,job.UserId,runner.GetSystemPrompt(job.ModelType),prompt,Incognito:true,AuxiliaryContext:false);
-            var answer=await runner.RunLoopAsync(job,context,cts.Token);
+            // The desktop owns the filesystem and test receipts. This side only declares whether
+            // the core actually ended while trying to close a turn, with no outstanding planned actions.
+            bool ReportEligible() => !chat && team==null && stage=="single" && !bus.StrategyStalled &&
+                todos.Get(job.TaskId).All(item=>item.Status=="completed");
+            string answer;
+            try {answer=await runner.RunLoopAsync(job,context,cts.Token);}
+            catch(Exception e) when(e is SafeUserFacingException or UpstreamBusyException or LocalRequestBudgetException or HttpRequestException){
+                cts.Token.ThrowIfCancellationRequested();
+                Emit(new {type="error",outcome=bus.StrategyStalled?"strategy_stalled":"report_unavailable",allowEvidenceReport=ReportEligible()});
+                return 2;
+            }
             cts.Token.ThrowIfCancellationRequested();
-            var outcome=runner.LastOutcome?.Code??"failed";
-            if(outcome!="completed") { Emit(new {type="error",text="Core ended without completing the task.",outcome}); return 2; }
+            var outcome=bus.StrategyStalled?"strategy_stalled":runner.LastOutcome?.Code??"failed";
+            if(outcome!="completed") { Emit(new {type="error",text="Core ended without completing the task.",outcome,allowEvidenceReport=(outcome is "token_budget" or "forced_final") && ReportEligible()}); return 2; }
+            if(!chat && team==null && stage=="single" && (!runner.LocalHasFinalReport || string.IsNullOrWhiteSpace(answer))){
+                Emit(new {type="error",outcome="empty_report",allowEvidenceReport=ReportEligible()});return 2;
+            }
             Emit(new {type="done",text=bus.Meter.LocalReport(answer),status="completed"});
             return 0;
         }
@@ -223,6 +238,7 @@ internal sealed class TurnMeter
 internal sealed class ToolPipe(Action<object> emit,bool worker=false,bool solo=false)
 {
     internal readonly TurnMeter Meter=new();
+    internal bool StrategyStalled=>guard.Stalled;
     internal bool CanRequest()=>Meter.AllowNext(solo && !Snapshots.IsEmpty);
     internal readonly ConcurrentDictionary<string,string> Snapshots=new(StringComparer.Ordinal);
     // A worker repeating the same read never earns extra model requests.
@@ -250,10 +266,11 @@ internal sealed class ToolPipe(Action<object> emit,bool worker=false,bool solo=f
             waits[id]=promise; emit(new {type="tool",id,name=call.Function.Name,args=doc.RootElement});
             var m=await promise.Task.WaitAsync(ct); bool error=m.GetProperty("error").GetBoolean();
             var result=new ConexyToolResult(call.Id,Program.Field(m,"output",128000,false),error){CommandExecuted=call.Function.Name=="bash" && m.TryGetProperty("executed",out var x) && x.ValueKind==JsonValueKind.True};
+            bool didSave=false;
             if(!error && call.Function.Name is ("file_write" or "str_replace_editor") &&
                m.TryGetProperty("snapshot",out var saved) && saved.ValueKind==JsonValueKind.String &&
                doc.RootElement.TryGetProperty("path",out var path) && path.ValueKind==JsonValueKind.String)
-                Snapshots[path.GetString()!]=saved.GetString()!;
+                {Snapshots[path.GetString()!]=saved.GetString()!;didSave=true;}
             if(!error && !result.Output.StartsWith("Unchanged since",StringComparison.Ordinal)){
                 var identity=call.Function.Name+"\n"+result.Output;
                 if(call.Function.Name is "file_write" or "str_replace_editor")identity+="\n"+call.Function.Arguments;
@@ -261,21 +278,24 @@ internal sealed class ToolPipe(Action<object> emit,bool worker=false,bool solo=f
                 if(progress.Add(hash)&&progress.Count>1)
                     Volatile.Write(ref allowance,Math.Min(64,12+4*(progress.Count-1)));
             }
-            guard.After(call,result);
+            guard.After(call,result,didSave);
+            if(guard.Stalled) return result with {Output=result.Output+"\n"+FailedStrategyGuard.Stop};
             if(solo && !Snapshots.IsEmpty && (Meter.Used>=70000 || (error && call.Function.Name=="bash" && !result.CommandExecuted)))
                 return result with {Output=result.Output+"\nClose this turn now with the verified changes and any missing checks. Do not retry denied commands."};
             return result;
         } finally { waits.TryRemove(id,out _);serial.Release(); }
     }
 }
+internal sealed class LocalRequestBudgetException(string reason):Exception(reason);
 internal sealed class BoundedTransport(Uri root,ToolPipe bus,HttpMessageHandler inner):DelegatingHandler(inner)
 {
     int calls;
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage req,CancellationToken ct)
     {
         var want=new Uri(root.ToString().TrimEnd('/')+"/chat/completions");
-        if(req.RequestUri!=want || req.Method!=HttpMethod.Post || Interlocked.Increment(ref calls)>bus.Allowance)throw new InvalidDataException("Local request limit.");
-        if(!bus.CanRequest())throw new InvalidDataException("Local turn token budget reached");
+        if(req.RequestUri!=want || req.Method!=HttpMethod.Post)throw new InvalidDataException("Unexpected request destination.");
+        if(bus.StrategyStalled)throw new LocalRequestBudgetException("Repeated failed strategy.");
+        if(Interlocked.Increment(ref calls)>bus.Allowance || !bus.CanRequest())throw new LocalRequestBudgetException("Local request budget reached.");
         var res=await base.SendAsync(req,ct);
         // Keep real production SSE streaming: apply byte bound without pre-buffering response.
         if(res.Content.Headers.ContentLength>4*1024*1024){res.Dispose();throw new InvalidDataException("Response limit.");}

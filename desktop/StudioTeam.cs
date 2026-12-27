@@ -51,10 +51,8 @@ sealed partial class Studio
         var workspace=root;var sid=session;var key=store.ReadKey(route.Id,route.Endpoint);
         Providers.RequireKey(provider,key??"",false);
         var history=store.RecentHistory(workspace,route,sid,scope).Select(h=>(h.Role,h.Text)).ToArray();
-        var runId=Guid.NewGuid().ToString("N");var turns=ids.Length==1?1:ids.Length+1;
-        var fallback=turns<TeamOrchestrator.MaxStageCalls && ids.Length>1 &&
-            ids.Count(id=>id!=lead && new TeamContext(ids,id,"work").Stage=="implement")>1;
-        if(fallback)turns++;
+        var runId=Guid.NewGuid().ToString("N");var turns=TeamOrchestrator.StageLimit(ids);
+        var fallback=ids.Length>1 && ids.Any(TeamOrchestrator.CanRecoverWriter);
         string Name(string id)=>CharacterVoice.ById(id)!.Russian;
         var roster=string.Join(", ",ids.Select(Name));
         using var cts=new CancellationTokenSource(TeamOrchestrator.Deadline);active=cts;
@@ -69,7 +67,7 @@ sealed partial class Studio
         try{
             if(!await ReviewTurn("Запустить выбранную команду?",
                 $"Координатор: {Name(lead)}\nУчастники ({ids.Length}): {roster}\nПроект: {workspace}\nМодель для всех: {route.Model}\nАдрес: {route.Endpoint}\n\n"+
-                (fallback?"При сбое возможен один дополнительный этап у другого разработчика. ":"")+
+                (fallback?"При сбое технического исполнителя другой выбранный разработчик или сама Селестия может один раз принять правки; Флаттершай может повторить проверку. ":"")+
                 $"До {turns} этапов работы. На этапе может быть несколько запросов к модели; каждый оплачивается по вашему тарифу. "+
                 "Участники видят задачу, итоги предыдущих этапов и недавнюю историю только этого состава. Они могут читать выбранный проект. Каждая предлагаемая правка или команда потребует отдельного подтверждения. Остановка не отменяет уже принятые действия.",cts.Token))
                 throw new ArgumentException("Запуск команды отменён. Запрос модели не отправлялся.");
@@ -97,6 +95,7 @@ sealed partial class Studio
             }
             var result=await TeamOrchestrator.RunAsync(ids,text,InvokeMember,Progress,cts.Token);
             cts.Token.ThrowIfCancellationRequested();
+            Post(new{type="teamFinished",runId,complete=result.Complete});
             string response=result.Complete?result.Text:"Команда выполнила задачу не полностью. Уже подтверждённые операции не отменены.\n\n"+result.Text;
             var first=store.History(workspace,route,sid,scope).Count==0;
             store.AppendTurn(workspace,route,sid,text,response,scope);

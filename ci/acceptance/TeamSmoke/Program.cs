@@ -6,3 +6,6 @@ await TeamCases.Wire(f,limit.Token);
 await ProjectCases.Run(f,limit.Token);
 await WorkerGuardCase.Run(f,limit.Token);
 await QaCommandCase.Run(f,limit.Token);
+
+await StrategyCase.Run(f,limit.Token);
+await RecoveryCase.Run(f,limit.Token);

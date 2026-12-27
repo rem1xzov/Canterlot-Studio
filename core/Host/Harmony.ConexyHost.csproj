@@ -11,6 +11,7 @@
     <InternalsVisibleTo Include="GuardSmoke"/>
     <Compile Include="../../native/Canterlot.Protocol/TurnPicture.cs" Link="TurnPicture.cs"/>
     <Compile Include="../../native/Canterlot.Protocol/CharacterVoice.cs" Link="CharacterVoice.cs"/>
+    <Compile Include="../../native/Canterlot.Protocol/ProjectTestCommand.cs" Link="ProjectTestCommand.cs"/>
     <Compile Include="../../native/Canterlot.Protocol/TeamContext.cs" Link="TeamContext.cs"/>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="$(ConexyRoot)/ConexyAI/ConexyAI.csproj" />

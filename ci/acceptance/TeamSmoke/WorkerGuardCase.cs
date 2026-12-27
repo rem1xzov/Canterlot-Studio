@@ -13,7 +13,7 @@ static class WorkerGuardCase
         f.Reply=w=>{
             var c=call??throw new IOException("Unexpected model request");
             var sys=Messages(w,"system");if(!sys.Contains("Your team member ID: "+c.MemberId))return Text("No auxiliary work.");
-            if(c.Phase=="plan")return Text("Inspect the sample and summarize.");
+            if(c.Phase=="plan")return Text(System.Text.Json.JsonSerializer.Serialize(new{kind="review",requirements=new[]{new{quote="Read the workspace sample",check="Read the sample and report its content"}}}));
             if(c.Phase=="synthesize"){leaderSaw=Messages(w,"user").Contains("WORKER-GUARD-STOP");return Text("PROJECT-CHECK-DONE");}
             var txt=Messages(w,"tool");gotRef|=txt.Contains("снимок",StringComparison.OrdinalIgnoreCase);
             if(gotRef && (txt.Contains("новых данных",StringComparison.OrdinalIgnoreCase)||txt.Contains("без единой правки",StringComparison.OrdinalIgnoreCase))) {

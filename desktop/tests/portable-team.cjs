@@ -19,6 +19,7 @@ module.exports=function teamFixture(){
    if(w.tools?.some(t=>['spawn_agents','team_message','agents_status'].includes(t.function.name)))lastError='Unexpected team-management capability.'
    if(!seen.has(id)) {seen.add(id);roles.push(id)}
    if(id===lead&&seen.size>1&&ids.some(m=>m!==lead&&!prompt.includes('Note-'+m+'-043')))lastError='Lead did not receive all specialist reports.'
+   if(id===lead&&seen.size===1)return JSON.stringify({kind:'review',requirements:[{quote:'design concept',check:'Describe a coherent design.'}]})
    return id===lead&&seen.size===ids.length?'NATIVE_TEAM_FINAL_043':'Note-'+id+'-043'
   },
   async prepare(base){

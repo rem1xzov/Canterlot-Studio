@@ -45,7 +45,7 @@ static class ProjectCases
         if(f.ServerFault!=null)throw f.ServerFault;
         Check(File.ReadAllText(Path.Combine(f.Workspace,first))==kept,"Declined change touched disk");
         Check(File.Exists(Path.Combine(f.Workspace,second))&&File.ReadAllText(Path.Combine(f.Workspace,second))==fresh,"Approved change did not reach disk");
-        Check(team.Complete&&reviewsA==1&&reviewsB==1&&sawBytes,$"Missing authorization, peer read or final report: completed={team.Complete}, refused={reviewsA}, approved={reviewsB}, peerRead={sawBytes}; summary={team.Text}");
+        Check(!team.Complete&&reviewsA==1&&reviewsB==1&&sawBytes,$"Missing authorization, peer read or final report: completed={team.Complete}, refused={reviewsA}, approved={reviewsB}, peerRead={sawBytes}; summary={team.Text}");
         Check(team.Text.Contains("сохранений файлов: 1; запущено команд: 0"), "Unverified or incorrect aggregate tool evidence");
         Check(!team.Text.Contains("за прогон ни один файл не изменён",StringComparison.OrdinalIgnoreCase), "Lead asserted no project changes despite the approved edit");
         Console.WriteLine($"PASS actual pinned worker tools: denied edit preserved bytes, separately approved edit written in same workspace and read back by lead. {f.Requests-start} loopback requests.");

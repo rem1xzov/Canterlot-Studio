@@ -38,6 +38,7 @@ static class TeamCases
             if(c.Stage is "plan" or "review")Check(!tools.Overlaps(["write","edit","bash","shell","file_write"]),"Readonly member obtained mutating tools");
             if(c.MemberId==Qa&&c.Phase=="work")Check(c.Stage=="test"&&!tools.Overlaps(["write","edit","str_replace_editor","file_write"]),"QA may test but may not directly edit files");
             seen.Add(c.MemberId);wires[c.MemberId]=wires.GetValueOrDefault(c.MemberId)+1;
+            if(c.Phase=="plan")return Text(JsonSerializer.Serialize(new{kind="review",requirements=new[]{new{quote=Query,check=Marker(c.MemberId)}}}));
             return Text(Note(c.MemberId,c.Phase));
         };
         async Task<string> Invoke(TeamCall c,CancellationToken token){
@@ -83,7 +84,7 @@ static class TeamCases
             stages.Add(c);if(c.MemberId==Rainbow)throw new IOException("sensitive exception marker");
             return Task.FromResult("Report from "+c.MemberId);
         },statuses.Add,ct);
-        Check(!partial.Complete&&statuses.First().MemberId==Leader&&statuses.First().Phase=="plan"&&stages.Select(c=>c.MemberId).SequenceEqual([Rainbow,Qa,Leader])&&stages.Last().Phase=="synthesize"&&statuses.Any(s=>s.MemberId==Rainbow&&s.Status=="failed"),"Member failure disappeared or reran");
+        Check(!partial.Complete&&statuses.First().MemberId==Leader&&statuses.First().Phase=="plan"&&stages.Select(c=>c.MemberId).SequenceEqual([Leader,Rainbow,Qa,Leader,Qa,Leader])&&stages.Last().Phase=="synthesize"&&statuses.Any(s=>s.MemberId==Rainbow&&s.Status=="failed"),"Member failure disappeared or no bounded alternate writer");
         Check(!partial.Text.Contains("sensitive exception marker")&&!statuses.Any(s=>s.Detail.Contains("sensitive exception marker")),"Raw exception leaked");
         var recovery=new List<TeamCall>();
         var resumed=await TeamOrchestrator.RunAsync([Leader,Rainbow,"sunset-shimmer",Qa],Query,(c,_)=>{
@@ -91,10 +92,10 @@ static class TeamCases
             if(c.MemberId=="sunset-shimmer")throw new IOException("private marker");
             return Task.FromResult("done");
         },_=>{},ct);
-        Check(recovery.Select(x=>x.MemberId).SequenceEqual([Leader,Rainbow,"sunset-shimmer",Rainbow,Qa,Leader])
-            && recovery[3].Prompt.Contains("Missing reports: sunset-shimmer") && !recovery[3].Prompt.Contains("private marker")
+        Check(recovery.Select(x=>x.MemberId).SequenceEqual([Leader,Rainbow,"sunset-shimmer",Qa,Rainbow,Qa,Leader])
+            && recovery[4].Prompt.Contains("Ownership transfer") && recovery[4].Prompt.Contains("Missing reports: sunset-shimmer") && !recovery[4].Prompt.Contains("private marker")
             && !resumed.Complete,"Bounded fallback, redaction and partial status");
-        Check(stages.Single(x=>x.MemberId==Qa).Stage=="test","QA permissions escalated on writer failure");
+        Check(stages.Where(x=>x.MemberId==Qa).All(x=>x.Stage=="test"),"QA permissions escalated on writer failure");
         Console.WriteLine("PASS one alternate writer before QA, failure retained and redacted");
         using var cancel=CancellationTokenSource.CreateLinkedTokenSource(ct);int entries=0;bool stopped=false;
         try{await TeamOrchestrator.RunAsync(All,Query,async(c,t)=>{entries++;if(entries==2){cancel.Cancel();await Task.Delay(Timeout.Infinite,t);}return "Plan";},_=>{},cancel.Token);}

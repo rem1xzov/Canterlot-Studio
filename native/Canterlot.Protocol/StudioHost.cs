@@ -51,8 +51,7 @@ public sealed class StudioHost
             return false;
         }
         var tools=new WorkspaceTools(workspace,redact,Confirm,allowWeb ? search : null);
-        int saves=0;
-        bool? checkedOk=null;
+        var verification=new TurnVerification();
         var ps=launch(); SafeEnvironment(ps,false); InheritHostRuntime(ps); ps.UseShellExecute=false;ps.CreateNoWindow=true;ps.RedirectStandardOutput=true;ps.RedirectStandardInput=true;ps.RedirectStandardError=true;
         ps.StandardInputEncoding=new UTF8Encoding(false); ps.StandardOutputEncoding=new UTF8Encoding(false,true);
         using var proc=new Process{StartInfo=ps};using var deadline=CancellationTokenSource.CreateLinkedTokenSource(token);deadline.CancelAfter(TimeSpan.FromMinutes(8));
@@ -80,14 +79,13 @@ public sealed class StudioHost
                             onEvent("tool",name);
                             int previousDenials=refusals.Count;
                             result=await tools.RunAsync(name,args,deadline.Token);
-                            if(result.Executed && result.Text.Length>4000)
-                                result=result with {Text=result.Text[..1600]+"\n[вывод сокращён]\n"+result.Text[^2200..]};
-                            if(result.Snapshot!=null){saves++;checkedOk=null;}
-                            if(result.Executed)checkedOk=!result.Error;
-                            if(result.Error && refusals.Count>previousDenials && !result.Executed)
-                                result=result with {Text=result.Text+" Do not retry denied actions. Finish with verified facts if blocked."};
+                            verification.Record(name,args,result);
                             team?.NoteToolResult(name,result.Text,result.Error,result.Executed);
                             team?.Record(name,args,redact.Clean(result.Text),result.Error,result.Executed);
+                            if(result.Executed && result.Text.Length>4000)
+                                result=result with {Text=result.Text[..1600]+"\n[вывод сокращён]\n"+result.Text[^2200..]};
+                            if(result.Error && refusals.Count>previousDenials && !result.Executed)
+                                result=result with {Text=result.Text+" Do not retry denied actions. Finish with verified facts if blocked."};
                             if(result.Snapshot!=null||result.Executed&&!result.Error)recent.Clear();
                             else if(result.Error||name is "grep" or "glob" or "workspace_list_files" or "file_read"){
                                 var signature=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
@@ -105,12 +103,20 @@ public sealed class StudioHost
                         if(f.GetProperty("status").GetString()!="completed") throw new OperationCanceledException(deadline.Token);
                         var final=f.GetProperty("text").GetString()??"";string streamed=stream.Finish();
                         return string.IsNullOrEmpty(final)?streamed:VisibleStream.Canonical(final,redact);
-                    case "error" when saves>0||checkedOk.HasValue:
+                    case "error" when verification.Saves>0||verification.LastCommandOk.HasValue:
                         deadline.Token.ThrowIfCancellationRequested();
+                        // No catch-all promotion: an abrupt EOF, cancellation, corrupt frame, unfinished plan or
+                        // blocked strategy is not a missing report. Only a typed terminal result from this core qualifies.
+                        if(team==null && stage=="single" && f.TryGetProperty("allowEvidenceReport",out var eligible) && eligible.ValueKind==JsonValueKind.True
+                           && verification.Report(tools,denied) is string automatic){
+                            deadline.Token.ThrowIfCancellationRequested();
+                            onEvent("verified_completion","Итог по сохранённым изменениям и тестам");
+                            return automatic;
+                        }
                         if(team!=null)team.Partial=true;
                         onEvent("partial","Не удалось завершить отчёт");
-                        return $"Неполный результат. Ядро не завершило отчёт. Подтверждённых сохранений: {saves}. "+
-                            (checkedOk==true?"Последняя команда завершилась успешно.":checkedOk==false?"Последняя команда завершилась с ошибкой.":"После изменений проверка не подтверждена.")+
+                        return $"Неполный результат. Ядро не завершило отчёт. Подтверждённых сохранений: {verification.Saves}. "+
+                            (verification.LastCommandOk==true?"Последняя команда завершилась успешно.":verification.LastCommandOk==false?"Последняя команда завершилась с ошибкой.":"После изменений проверка не подтверждена.")+
                             (denied?" Часть действий отклонена.":"")+" Выполнение всей задачи не подтверждено.";
                     case "error":throw new InvalidOperationException("Ядро не завершило запрос. Проверьте адрес модели, доступ и журнал действий.");
                     default:throw new InvalidDataException("Недопустимый ответ ядра.");

@@ -23,7 +23,7 @@ static class QaCommandCase
                    if(details.Contains(approved)){reviews.Add(approved);return Task.FromResult(true);}throw new IOException("Unexpected command, not approved by test.");},
                 (_,_)=>{},t,c.Stage,team:c.Context),_=>{},ct);
         if(f.ServerFault!=null)throw f.ServerFault;
-        Check(result.Complete&&reviews.SequenceEqual([denied,approved])&&sawDenied&&sawOutput&&result.Text.Contains("сохранений файлов: 0; запущено команд: 1"),
+        Check(!result.Complete&&reviews.SequenceEqual([denied,approved])&&sawDenied&&sawOutput&&result.Text.Contains("сохранений файлов: 0; запущено команд: 1"),
             $"QA command evidence wrong: {result.Complete} / approvals {reviews.Count} / saw denial {sawDenied} / observed output {sawOutput} / {result.Text}");
         Console.WriteLine("PASS one QA member: no direct edit tool; declined command never started, second approved command reached real shell and returned exit status; journal counted exactly one launch.");
     }

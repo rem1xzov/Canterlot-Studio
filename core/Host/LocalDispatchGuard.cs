@@ -10,6 +10,8 @@ internal sealed class LocalDispatchGuard(bool worker)
     readonly ReadLoopGuard reads = new();
     readonly WriteChurnGuard churn = new();
     readonly AgentLoopGuard? repeat = worker ? new() : null; // RunLoopAsync already owns this gate; RunWorkerAsync only monitors.
+    readonly FailedStrategyGuard strategy = new();
+    internal bool Stalled => strategy.Stalled;
     const string ChangeHint = "Файл уже многократно перезаписан. Проверьте результат и примените точечную правку через str_replace_editor.";
     public ConexyToolResult? Before(LlmToolCall call)
     {
@@ -19,6 +21,7 @@ internal sealed class LocalDispatchGuard(bool worker)
     ConexyToolResult? BeforeValidated(LlmToolCall call)
     {
         var tool=call.Function.Name;var raw=call.Function.Arguments;var args=ToolArgs.Parse(raw);
+        if(strategy.Refuse(tool,args) is { } stop) return new(call.Id,stop,true);
         if(repeat?.Refuse(tool,raw) is { } hit)
             return new(call.Id,hit==AgentLoopGuard.RouteRefusal?"Этот инструмент повторяет ту же ошибку. Смени подход или сообщи о блокировке.":hit,true);
         // Path existence can only be checked by the client that owns the actual workspace.
@@ -32,9 +35,10 @@ internal sealed class LocalDispatchGuard(bool worker)
         }
         return null;
     }
-    public void After(LlmToolCall call,ConexyToolResult result)
+    public void After(LlmToolCall call,ConexyToolResult result,bool saved=false)
     {
         var tool=call.Function.Name;var raw=call.Function.Arguments;var args=ToolArgs.Parse(raw);
+        strategy.Record(tool,args,result,saved);
         repeat?.Record(tool,raw,result.Output,result.IsError);
         if(AgentLoopGuard.IsShellTool(tool) && result.CommandExecuted)reads.Reset();
         if(result.IsError){

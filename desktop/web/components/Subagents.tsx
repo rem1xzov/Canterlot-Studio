@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from 'react'
 import {CheckIcon,ChevronDownIcon,CloseIcon,ShareIcon} from './Icons'
 
 const CELESTIA='princess-celestia'
-const roleTitle={plan:'План',work:'Свой участок',synthesis:'Итог'}
+const roleTitle={plan:'План',work:'Свой участок',recover:'Восстановление',recheck:'Повторная проверка',synthesis:'Итог'}
 const statusTitle={queued:'В очереди',running:'Работает',done:'Готово',failed:'Ошибка',cancelled:'Остановлено',skipped:'Пропущено'}
 export const leaderOf=(members:string[])=>members.includes(CELESTIA)?CELESTIA:members[0]
 export function TeamTrigger({ids,disabled,open}){
@@ -25,7 +25,7 @@ export function TeamPicker({profiles,active,model,chatOnly,cli,hasFiles,close,ch
    <input type="checkbox" disabled={p.id===CELESTIA} aria-label={p.name} checked={ids.includes(p.id)} onChange={()=>toggle(p.id)}/><Face i={i} size={34}/><span className="team-person"><strong>{p.name}</strong><small>{p.id===CELESTIA?'Ведущая':p.role}</small></span><i aria-hidden="true">{ids.includes(p.id)&&<CheckIcon size={12}/>}</i>
   </label>)}</div></div>
   <footer><div aria-live="polite" className="team-consent-info"><strong>{leadName?'Ведущая: '+leadName:'Состав не выбран'}</strong>
-   {blocked?<span>{chatOnly?'Команда работает в выбранной папке, а не в обычном чате.':cli?'Для команды нужна локальная модель или подключение по API.':hasFiles?'Уберите вложения перед включением команды.':'Сначала подключите модель, с которой будет работать команда.'} {(chatOnly||cli||!model)&&<button onClick={chatOnly?chooseProject:chooseModel}>{chatOnly?'Выбрать папку':'Выбрать модель'}</button>}</span>:<span>Одна модель: <b>{model}</b>. {ids.length>0?(ids.length>1?`До ${ids.length+1} плановых этапов. Команда может пропустить повторную проверку. При сбое другой разработчик может подхватить работу. `:'Один этап. '):''}Каждый этап может обращаться к модели несколько раз. При использовании API это расходует баланс.</span>}</div>
+   {blocked?<span>{chatOnly?'Команда работает в выбранной папке, а не в обычном чате.':cli?'Для команды нужна локальная модель или подключение по API.':hasFiles?'Уберите вложения перед включением команды.':'Сначала подключите модель, с которой будет работать команда.'} {(chatOnly||cli||!model)&&<button onClick={chatOnly?chooseProject:chooseModel}>{chatOnly?'Выбрать папку':'Выбрать модель'}</button>}</span>:<span>Одна модель: <b>{model}</b>. {ids.length>0?(ids.length>1?`Плановых этапов: ${ids.length+1}. При необходимости выбранный разработчик или Селестия подхватит запись, а QA перепроверит. Всего не больше 12 этапов. `:'Один этап. '):''}Каждый этап может обращаться к модели несколько раз. При использовании API это расходует баланс.</span>}</div>
    <div className="team-actions">{active.length>0&&<button className="team-disable" onClick={()=>apply([])}>Выключить команду</button>}<button className="pref-action" onClick={close}>Отмена</button><button className="pref-primary" disabled={!available} onClick={()=>apply(ids)}>{active.length?'Применить состав':'Включить команду'}</button></div>
   </footer>
  </dialog>
