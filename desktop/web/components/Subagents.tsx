@@ -12,17 +12,17 @@ export function TeamTrigger({ids,disabled,open}){
 }
 export function TeamPicker({profiles,active,model,chatOnly,cli,hasFiles,close,chooseProject,chooseModel,apply,Face}){
  // A draft is intentionally confined to the open dialog. If cancelled, not even a mode switch is sent.
- const [ids,set]=useState<string[]>(active.length?active:[])
+ const [ids,set]=useState<string[]>(active.includes(CELESTIA)?active:[CELESTIA,...active])
  const modal=useRef<HTMLDialogElement>(null), lead=leaderOf(ids), leadName=profiles.find(p=>p.id===lead)?.name
  const blocked=chatOnly||cli||hasFiles||!model, available=!blocked&&ids.length>0
  useEffect(()=>{const el=modal.current!,prev=document.activeElement;el.showModal();return()=>{el.close();if(prev instanceof HTMLElement)prev.focus()}},[])
- function toggle(id){set(prev=>prev.includes(id)?prev.filter(x=>x!==id):[...prev,id].slice(0,11))}
+ function toggle(id){if(id===CELESTIA)return;set(prev=>prev.includes(id)?prev.filter(x=>x!==id):[...prev,id].slice(0,11))}
  return <dialog className="team-picker" ref={modal} aria-labelledby="team-title" onCancel={e=>{e.preventDefault();close()}} onClick={e=>{if(e.currentTarget!==e.target)return;const b=e.currentTarget.getBoundingClientRect();if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)close()}}>
   <header><div><span className="team-eyebrow"><ShareIcon size={14}/>Субагенты</span><h2 id="team-title">Команда проекта</h2></div><button className="icon-btn" aria-label="Закрыть выбор команды" onClick={close}><CloseIcon size={18}/></button></header>
   <div className="team-picker-body"><p className="team-intro">Выбери роли для задачи. У каждого помощника свой участок работы, а ведущая распределит задачи и соберёт итог.</p>
-  <div className="team-selection-count"><span>{ids.length} из {profiles.length} выбрано</span><button onClick={()=>set(ids.length===profiles.length?[]:profiles.map(p=>p.id))}>{ids.length===profiles.length?'Снять выбор':'Выбрать всех'}</button></div>
+  <div className="team-selection-count"><span>{ids.length} из {profiles.length} выбрано</span><button onClick={()=>set(ids.length===profiles.length?[CELESTIA]:profiles.map(p=>p.id))}>{ids.length===profiles.length?'Оставить Селестию':'Выбрать всех'}</button></div>
   <div role="group" aria-label="Участники команды" className="team-grid">{profiles.map((p,i)=><label className="team-member" key={p.id} data-selected={ids.includes(p.id)}>
-   <input type="checkbox" aria-label={p.name} checked={ids.includes(p.id)} onChange={()=>toggle(p.id)}/><Face i={i} size={34}/><span className="team-person"><strong>{p.name}</strong><small>{p.role}</small></span><i aria-hidden="true">{ids.includes(p.id)&&<CheckIcon size={12}/>}</i>
+   <input type="checkbox" disabled={p.id===CELESTIA} aria-label={p.name} checked={ids.includes(p.id)} onChange={()=>toggle(p.id)}/><Face i={i} size={34}/><span className="team-person"><strong>{p.name}</strong><small>{p.id===CELESTIA?'Ведущая':p.role}</small></span><i aria-hidden="true">{ids.includes(p.id)&&<CheckIcon size={12}/>}</i>
   </label>)}</div></div>
   <footer><div aria-live="polite" className="team-consent-info"><strong>{leadName?'Ведущая: '+leadName:'Состав не выбран'}</strong>
    {blocked?<span>{chatOnly?'Команда работает в выбранной папке, а не в обычном чате.':cli?'Для команды нужна локальная модель или подключение по API.':hasFiles?'Уберите вложения перед включением команды.':'Сначала подключите модель, с которой будет работать команда.'} {(chatOnly||cli||!model)&&<button onClick={chatOnly?chooseProject:chooseModel}>{chatOnly?'Выбрать папку':'Выбрать модель'}</button>}</span>:<span>Одна модель: <b>{model}</b>. {ids.length>0?(ids.length>1?`Этапов: ${ids.length+1} (план, участники, итог). `:'Один этап. '):''}Каждый этап может обращаться к модели несколько раз. При использовании API это расходует баланс.</span>}</div>

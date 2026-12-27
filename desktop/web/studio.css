@@ -109,3 +109,4 @@ html[data-theme="light"] .studio-picker { --studio-picker-bg: var(--surface-soli
 @media(max-width:600px){.team-grid{grid-template-columns:minmax(0,1fr)}.team-picker header,.team-picker footer{padding:12px 14px}.team-picker-body{padding:0 14px 8px}.team-trigger>span{display:none}.chat-header:has(.team-trigger) .person{max-width:130px;overflow:hidden}}
 
 .team-track{width:min(100%,768px);align-self:center}.team-selector-status{color:var(--muted)}
+.team-member:has(input:disabled){cursor:default}

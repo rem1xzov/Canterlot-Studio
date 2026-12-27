@@ -16,6 +16,7 @@ sealed partial class Studio
         if(!m.TryGetProperty("teamIds",out var a)||a.ValueKind!=JsonValueKind.Array||
             a.GetArrayLength()>11||!allowEmpty&&a.GetArrayLength()==0)throw new ArgumentException("Выберите от одного до 11 участников.");
         var ids=a.EnumerateArray().Select(i=>i.ValueKind==JsonValueKind.String?i.GetString()??"":"").ToArray();
+        if(ids.Length>0&&!ids.Contains("princess-celestia",StringComparer.Ordinal))throw new ArgumentException("Ведущая команды — Принцесса Селестия. Откройте выбор субагентов заново.");
         return ids.Length==0?ids:TeamContext.Validate(ids).ToArray();
     }
     void SetTeam(string[] ids)

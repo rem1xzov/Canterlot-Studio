@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
  <PropertyGroup>
-  <Version>0.4.4</Version><TargetFramework>net10.0-windows</TargetFramework><UseWindowsForms>true</UseWindowsForms>
+  <Version>0.4.5</Version><TargetFramework>net10.0-windows</TargetFramework><UseWindowsForms>true</UseWindowsForms>
   <OutputType>WinExe</OutputType><AssemblyName>Canterlot.Studio</AssemblyName>
   <ApplicationIcon>assets/studio.ico</ApplicationIcon><Product>Canterlot Studio</Product>
   <AppHostRelativeDotNet>runtime</AppHostRelativeDotNet>
