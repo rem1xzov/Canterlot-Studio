@@ -36,3 +36,27 @@ foreach(bool worker in new[]{false,true}){
     }
 }
 Console.WriteLine("PASS: lead/worker cached-read refusal, stale snapshot recovery, shell invalidation, legitimate paging, write churn, incremental edits and worker shell loop.");
+
+// Replay the seven incomplete 0.5.2 usage totals. Recording the final response must not throw.
+foreach(long total in new long[]{97191,96557,97903,102819,105933,100657,102266}){
+    var meter=new TurnMeter();
+    var budget=LocalServices.Budget(meter);
+    await budget.RecordAgentTokensAsync(Guid.Empty,default,new LlmTokenUsage(CachedInput:90000));
+    Check(meter.AllowNext(false),"Below threshold");
+    var charge=await budget.RecordAgentTokensAsync(Guid.Empty,default,new LlmTokenUsage(Output:total-90000));
+    Check(charge==total-90000 && meter.Used==total && !meter.AllowNext(false),"Keep completed reply without another ordinary call");
+    Check(meter.AllowNext(true)&&meter.AllowNext(true)&&!meter.AllowNext(true),"Bounded closing reserve");
+}
+var unknown=new TurnMeter();
+unknown.Record(0);
+Check(!unknown.AllowNext(true),"Missing accounting cannot use reserve");
+var ceiling=new TurnMeter();
+ceiling.Record(96000);
+Check(ceiling.AllowNext(true),"Closing request at threshold");
+ceiling.Record(32000);
+Check(!ceiling.AllowNext(true),"No additional request at reserve ceiling");
+Console.WriteLine("PASS 0.5.2 overrun replay, final reply retained, request reserve and missing usage.");
+var notice="Лимит токенов вашего тарифа исчерпан (доступно: 96000, израсходовано за запуск: 108584), но задачу я доделал. Чтобы продолжить работу, оформите подписку или дождитесь сброса лимита (28.12.2026 19:50 UTC).";
+var shown=ceiling.LocalReport("before\n"+notice+"\nafter");
+Check(shown.StartsWith("before\n")&&shown.EndsWith("\nafter")&&!shown.Contains("подписку")&&shown.Contains("Canterlot"),"Local reporting must preserve the answer without upstream billing text");
+Check(new TurnMeter().LocalReport(notice)==notice,"Unrelated text must be unchanged");

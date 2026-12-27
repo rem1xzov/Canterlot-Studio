@@ -30,7 +30,7 @@ internal static class LocalServices
         typeof(T) == typeof(IConexyVisionService) && op == nameof(IConexyVisionService.IsAvailableAsync)
             ? Task.FromResult(false) : throw Unavailable(op));
 
-    internal const string ToolGuide="Use only tools available in this phase. Start with known paths via read. Batch independent reads. Use glob for paths and grep for content, never shell for search. Reuse earlier results. For implementation, write creates missing parent folders after approval. Edit a unique exact fragment, preserve tabs and line endings. Make changes early. Run relevant project tests after edits when permitted, inspect failures and fix them. Use bash for tests, not run_tests or get_diagnostics. After a denied command never retry it or a variant. If tests cannot run, report that constraint and finish. Do not add temporary test scripts to the project. Never repeat an identical failed action. Report unverified work.";
+    internal const string ToolGuide="Use only tools available in this phase. Start with known paths via read. Batch independent reads. Use glob for paths and grep for content, never shell for search. Reuse earlier results. For implementation, write creates missing parent folders after approval. Edit a unique exact fragment, preserve tabs and line endings. Make changes early. After edits use the project's standard test command verbatim, without pipes, redirections, inline scripts or shell wrappers. Stop once relevant checks pass. Only correct observed failures. Use bash for tests, not run_tests or get_diagnostics. After a denied command never retry it or a variant. If tests cannot run, report that constraint and finish. Do not add temporary test scripts to the project. Never repeat an identical failed action. Report unverified work.";
     public static IConexyWorkspaceService Workspace(string scratch,IReadOnlyDictionary<string,string>? snapshots=null)
     {
         if (!Path.IsPathFullyQualified(scratch) || !Directory.Exists(scratch))
@@ -105,26 +105,19 @@ internal static class LocalServices
     // One instance per turn. The runner is responsible for budgeting behavior; additional
     // calls made by its context compressor or auditor also get charged to this same meter.
     // 96k is a reporting-based token limit, not a quoted monetary charge or hard bill cap.
-    public static ISubscriptionService Budget {
-        get {
-            long used=0; const long cap = 96000;
+    public static ISubscriptionService Budget(TurnMeter meter) {
+            const long cap = TurnMeter.Limit;
             return Strict<ISubscriptionService>((op,args) => {
                 if (op == nameof(ISubscriptionService.GetRunBudgetAsync))
-                    return Task.FromResult(new UsagePoolBudget("local",UsageBudgetUnit.Tokens,Interlocked.Read(ref used),cap,DateTime.UtcNow.AddDays(1)));
+                    return Task.FromResult(new UsagePoolBudget("local",UsageBudgetUnit.Tokens,meter.Used,cap,DateTime.UtcNow.AddDays(1)));
                 if (op == nameof(ISubscriptionService.RecordAgentTokensAsync) && args[2] is LlmTokenUsage u) {
                     if (u.CachedInput < 0 || u.UncachedInput < 0 || u.Output < 0)
                         throw new InvalidDataException("Invalid usage");
                     long cost=checked(u.CachedInput + u.UncachedInput + u.Output);
-                    // Providers may omit accounting; an unknown turn must never cost zero.
-                    // Charge the remaining budget conservatively instead of looping unmetered.
-                    if (cost == 0) cost = Math.Max(1L,cap-Interlocked.Read(ref used));
-                    long spent=Interlocked.Add(ref used,Math.Min(cost,cap+1));
-                    if(spent>cap) throw new InvalidOperationException("Local turn token budget reached");
-                    return Task.FromResult(cost);
+                    return Task.FromResult(meter.Record(cost));
                 }
                 throw Unavailable(op);
             });
-        }
     }
 
     public static ILlmRouteResolver Routes(Uri endpoint,string model,string key)

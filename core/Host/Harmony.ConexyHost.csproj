@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="MediaWire"/>
+    <InternalsVisibleTo Include="GuardSmoke"/>
     <Compile Include="../../native/Canterlot.Protocol/TurnPicture.cs" Link="TurnPicture.cs"/>
     <Compile Include="../../native/Canterlot.Protocol/CharacterVoice.cs" Link="CharacterVoice.cs"/>
     <Compile Include="../../native/Canterlot.Protocol/TeamContext.cs" Link="TeamContext.cs"/>

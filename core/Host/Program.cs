@@ -101,7 +101,7 @@ internal static class Program
                 picture.Validate(uri.AbsoluteUri,model);
             }
             if(team!=null && picture!=null) throw new InvalidDataException("Team pictures are not supported.");
-            var bus=new ToolPipe(Emit,team?.IsWorker==true);
+            var bus=new ToolPipe(Emit,team?.IsWorker==true,team==null && stage=="single");
             using var http=new HttpClient(new BoundedTransport(uri,bus,new SocketsHttpHandler{AllowAutoRedirect=false,UseProxy=false,UseCookies=false,ConnectTimeout=TimeSpan.FromSeconds(15),MaxResponseHeadersLength=32}));
             var routes=LocalServices.Routes(uri,model,key);
             var llm=new ConexyLlmClient(http,NullLogger<ConexyLlmClient>.Instance,Options.Create(new AiUpstreamOptions()),hub,routes);
@@ -123,7 +123,7 @@ internal static class Program
                 LocalServices.Closed<IConexyBashService>(),new ConexyTodoService(hub, NullLogger<ConexyTodoService>.Instance),
                 LocalServices.Closed<IWebSearchService>(),hub,
                 LocalServices.Closed<IDangerousCommandClassifier>(),LocalServices.Closed<ICommandApprovalClassifier>(),
-                LocalServices.Closed<IPendingActionService>(),LocalServices.Budget,LocalServices.History(voice,history,preference,stage,chat,picture,team),
+                LocalServices.Closed<IPendingActionService>(),LocalServices.Budget(bus.Meter),LocalServices.History(voice,history,preference,stage,chat,picture,team),
                 NullLogger<ConexyAgentRunner>.Instance,LocalServices.Closed<IDocumentService>(),
                 Options.Create(new AgentOptions{ MaxIterations=60,AuditEnabled=!chat && allowed.Contains("file_write"),MaxSelfCorrectionAttempts=2,ContextWindowTokens=32768,ContextReservedTokens=4096 }),
                 LocalServices.Closed<IWebPageFetcher>(),LocalServices.Closed<IChatSearchRepository>(),routes:routes)
@@ -156,7 +156,7 @@ internal static class Program
             cts.Token.ThrowIfCancellationRequested();
             var outcome=runner.LastOutcome?.Code??"failed";
             if(outcome!="completed") { Emit(new {type="error",text="Core ended without completing the task.",outcome}); return 2; }
-            Emit(new {type="done",text=answer,status="completed"});
+            Emit(new {type="done",text=bus.Meter.LocalReport(answer),status="completed"});
             return 0;
         }
         catch(OperationCanceledException) {Emit(new {type="done",text="",status="cancelled"});return 3;}
@@ -186,8 +186,44 @@ internal sealed class BoundedInput(Stream input)
         }
     }
 }
-internal sealed class ToolPipe(Action<object> emit,bool worker=false)
+internal sealed class TurnMeter
 {
+    internal const long Limit=96000;
+    long used;
+    int reserve,unknown;
+    internal long Used=>Interlocked.Read(ref used);
+    internal bool Exhausted=>Used>=Limit;
+    internal string LocalReport(string answer){
+        if(!Exhausted)return answer;
+        const string prefix="Лимит токенов вашего тарифа исчерпан (доступно: ";
+        const string suffix="оформите подписку или дождитесь сброса лимита (";
+        int start=answer.LastIndexOf(prefix,StringComparison.Ordinal);
+        if(start<0)return answer;
+        int end=answer.IndexOf(" UTC).",start,StringComparison.Ordinal);
+        if(end<0||end-start>400||!answer[start..end].Contains(suffix,StringComparison.Ordinal))return answer;
+        return answer[..start]+"Достигнут локальный лимит хода Canterlot. Проверьте итог и список незавершённых действий."+
+            answer[(end+" UTC).".Length)..];
+    }
+    internal long Record(long tokens){
+        if(tokens<0)throw new InvalidDataException();
+        if(tokens==0){
+            Volatile.Write(ref unknown,1);
+            tokens=Math.Max(1,Limit-Used);
+        }
+        // Never discard an already received reply. Cap the next outgoing request.
+        Interlocked.Add(ref used,Math.Min(tokens,Limit+1));
+        return tokens;
+    }
+    internal bool AllowNext(bool savedSolo){
+        if(!Exhausted)return true;
+        return savedSolo && Volatile.Read(ref unknown)==0 && Used<128000 &&
+               Interlocked.Increment(ref reserve)<=2;
+    }
+}
+internal sealed class ToolPipe(Action<object> emit,bool worker=false,bool solo=false)
+{
+    internal readonly TurnMeter Meter=new();
+    internal bool CanRequest()=>Meter.AllowNext(solo && !Snapshots.IsEmpty);
     internal readonly ConcurrentDictionary<string,string> Snapshots=new(StringComparer.Ordinal);
     // A worker repeating the same read never earns extra model requests.
     readonly HashSet<string> progress=new(StringComparer.Ordinal);
@@ -209,6 +245,7 @@ internal sealed class ToolPipe(Action<object> emit,bool worker=false)
             ct.ThrowIfCancellationRequested();
             if(call.Function.Arguments.Length>128000) return new(call.Id,"Tool arguments too large.",true);
             using var doc=JsonDocument.Parse(call.Function.Arguments); if(doc.RootElement.ValueKind!=JsonValueKind.Object) return new(call.Id,"Invalid tool arguments.",true);
+            if(Meter.Exhausted)return new(call.Id,"Tool budget exhausted. Stop tool calls. Summarize actual changes, checks and limitations now.",true);
             if(guard.Before(call) is { } refusal) return refusal;
             waits[id]=promise; emit(new {type="tool",id,name=call.Function.Name,args=doc.RootElement});
             var m=await promise.Task.WaitAsync(ct); bool error=m.GetProperty("error").GetBoolean();
@@ -224,7 +261,10 @@ internal sealed class ToolPipe(Action<object> emit,bool worker=false)
                 if(progress.Add(hash)&&progress.Count>1)
                     Volatile.Write(ref allowance,Math.Min(64,12+4*(progress.Count-1)));
             }
-            guard.After(call,result);return result;
+            guard.After(call,result);
+            if(solo && !Snapshots.IsEmpty && (Meter.Used>=70000 || (error && call.Function.Name=="bash" && !result.CommandExecuted)))
+                return result with {Output=result.Output+"\nClose this turn now with the verified changes and any missing checks. Do not retry denied commands."};
+            return result;
         } finally { waits.TryRemove(id,out _);serial.Release(); }
     }
 }
@@ -235,6 +275,7 @@ internal sealed class BoundedTransport(Uri root,ToolPipe bus,HttpMessageHandler 
     {
         var want=new Uri(root.ToString().TrimEnd('/')+"/chat/completions");
         if(req.RequestUri!=want || req.Method!=HttpMethod.Post || Interlocked.Increment(ref calls)>bus.Allowance)throw new InvalidDataException("Local request limit.");
+        if(!bus.CanRequest())throw new InvalidDataException("Local turn token budget reached");
         var res=await base.SendAsync(req,ct);
         // Keep real production SSE streaming: apply byte bound without pre-buffering response.
         if(res.Content.Headers.ContentLength>4*1024*1024){res.Dispose();throw new InvalidDataException("Response limit.");}
