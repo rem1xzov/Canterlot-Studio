@@ -30,7 +30,11 @@ async function browserPage(){
 }
 async function killEditors(){
  const q=cache.replaceAll("'","''")
- await execute('powershell.exe',['-NoProfile','-Command',"$ErrorActionPreference='Stop'; $p=Get-Process -Name 'Canterlot.Studio' -ErrorAction SilentlyContinue|Where-Object {$_.Path -and $_.Path.StartsWith('"+q+"\',[StringComparison]::OrdinalIgnoreCase)}; if($p){$p|Stop-Process -Force; $p|Wait-Process -ErrorAction SilentlyContinue}"],{timeout:20000})
+ // Get-Process -Name returns a nonterminating "no match" error (and exit 1 in
+ // Windows PowerShell -Command). Enumerate instead; then verify the exact cache
+ // has no remaining editor processes. Do not mask actual Stop-Process errors.
+ const stop = "$ErrorActionPreference='Stop'; function Editors { @(Get-Process | Where-Object {$_.ProcessName -eq 'Canterlot.Studio' -and $_.Path -and $_.Path.StartsWith('"+q+"\\',[StringComparison]::OrdinalIgnoreCase)}) }; $p=@(Editors); foreach($one in $p){if(!$one.HasExited){try{Stop-Process -InputObject $one -Force -ErrorAction Stop}catch{if(!$one.HasExited){throw}}}}; $deadline=[DateTime]::UtcNow.AddSeconds(12); while(@(Editors).Count -gt 0){if([DateTime]::UtcNow -gt $deadline){throw 'Private cache still has an editor process'};Start-Sleep -Milliseconds 250}; exit 0"
+ await execute('powershell.exe',['-NoProfile','-Command',stop],{timeout:25000})
  for(const b of browsers.splice(0)){try{await b.close()}catch{}}
  await poll(async()=>{try{return (await fromPort()).length===0}catch{return true}},'old WebView closed',25000)
 }
