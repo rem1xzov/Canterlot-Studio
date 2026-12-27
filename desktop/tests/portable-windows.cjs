@@ -29,6 +29,7 @@ async function diagnose(){
 async function cleanup(){await diagnose();for(const child of launched){try{child.kill();}catch{} }}
 
 const {createServer} = require('node:net');
+const {createServer:createHttpServer} = require('node:http');
 const {setTimeout: delay} = require('node:timers/promises');
 const {chromium} = require('playwright-core');
 async function waitFor(fn, description, ms=60000) {
@@ -89,10 +90,47 @@ async function main() {
     for (const name of ['ChatGPT Plus / Pro','GitHub Copilot','SuperGrok']) assert.equal(await settings.getByRole('button',{name,exact:true}).count(),1);
     await settings.getByRole('button',{name:'Отмена',exact:true}).click();
     await waitFor(async()=>!(await settings.count()),'model picker closed');
+    // Test the real new chat path without presenting a project chooser or requiring an API account.
+    const received=[];const reply='Привет! Проверка памяти.';
+    const provider=createHttpServer(async (req,res)=>{
+      if(req.method!=='POST'||req.url!=='/v1/chat/completions'){res.writeHead(404);res.end();return;}
+      let body='';for await(const part of req)body+=part;
+      try{const json=JSON.parse(body);received.push(json);res.writeHead(200,{'Content-Type':'text/event-stream'});res.end('data: '+JSON.stringify({choices:[{index:0,delta:{role:'assistant',content:reply},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n');}catch{res.writeHead(400);res.end();}
+    });
+    await new Promise((ok,fail)=>{provider.once('error',fail);provider.listen(0,'127.0.0.1',ok)});
+    try{
+      const input=page.locator('.inputbar__textarea');
+      await input.fill('Привет. Запомни: canterlot-042-wire');
+      await page.getByRole('button',{name:'Отправить',exact:true}).click();
+      await settings.waitFor();assert.equal(await input.inputValue(),'Привет. Запомни: canterlot-042-wire');
+      await settings.getByRole('button',{name:'Локально',exact:true}).click();
+      await settings.getByRole('button',{name:'Указать другой адрес вручную'}).click();
+      await settings.getByLabel('Адрес API').fill('http://127.0.0.1:'+provider.address().port+'/v1');
+      await settings.getByPlaceholder('Введите ID или загрузите список').fill('fixture-chat');
+      // A catalog probe may still be completing; the bridge is not allowed to lose the draft.
+      await waitFor(async()=>!(await settings.getByText('Ищу запущенные сервисы…').count()),'local discovery completed');
+      await settings.getByRole('button',{name:'Сохранить',exact:true}).click();
+      await settings.waitFor({state:'hidden'});
+      await page.getByRole('button',{name:'Отправить',exact:true}).click();await page.getByText(reply,{exact:true}).first().waitFor({timeout:30000});
+      await waitFor(async()=>await page.getByRole('button',{name:'Отправить',exact:true}).isVisible(),'chat turn finalized');
+      await input.fill('Что я просил запомнить?');await page.getByRole('button',{name:'Отправить',exact:true}).click();
+      await waitFor(()=>received.length>=2,'second provider message');
+      const wire=received.at(-1),history=wire.messages.filter(x=>x.role!=='system');
+      assert(history.some(x=>x.role==='user'&&JSON.stringify(x.content).includes('canterlot-042-wire')));
+      assert(history.some(x=>x.role==='assistant'&&JSON.stringify(x.content).includes(reply)));
+      assert(!(wire.tools||[]).some(t=>['file_read','file_write','bash','workspace_list_files'].includes(t.function?.name)));
+      await waitFor(async()=>await page.getByRole('button',{name:'Отправить',exact:true}).isVisible(),'second turn finalized');
+      await page.getByRole('button',{name:'Настройки',exact:true}).click();
+      const prefs=page.getByRole('dialog',{name:'Настройки',exact:true});await prefs.waitFor();
+      await prefs.getByRole('button',{name:'Память',exact:true}).click();await prefs.getByRole('switch',{name:'Память помощника'}).click();
+      await prefs.getByLabel('Добавить заметку').fill('Тестовая память');await prefs.getByRole('button',{name:'Сохранить заметку'}).click();
+      await prefs.getByRole('button',{name:'Тестовая память'}).waitFor();await prefs.getByRole('button',{name:'Закрыть настройки'}).click();
+      console.log('Passed native desktop: initial greeting preserves draft, local mock model, second-turn history, no project tools, real settings memory save.');
+    }finally{await new Promise(ok=>provider.close(ok));}
     // Test the identical launcher's cache path with an outbound firewall deny for this exact EXE; the isolated WebView2 can still serve its local page.
     // The .NET cache must be reused, without asking for another download or using a system SDK.
     console.log('Both menus passed. Checking offline cached relaunch…');
-    const firewall='CanterlotStudio-0.4.1-Offline-Smoke';
+    const firewall='CanterlotStudio-0.4.2-Offline-Smoke';
     const protect="New-NetFirewallRule -DisplayName '"+firewall+"' -Direction Outbound -Action Block -Program '"+product.replaceAll("'","''")+"' | Out-Null";
     await execute('powershell.exe',['-NoProfile','-Command','$ErrorActionPreference="Stop"; '+protect],{timeout:20000});
     try {

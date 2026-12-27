@@ -7,6 +7,8 @@
     <DebugType>none</DebugType><DebugSymbols>false</DebugSymbols>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="MediaWire"/>
+    <Compile Include="../../native/Canterlot.Protocol/TurnPicture.cs" Link="TurnPicture.cs"/>
     <Compile Include="../../native/Canterlot.Protocol/CharacterVoice.cs" Link="CharacterVoice.cs"/>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="$(ConexyRoot)/ConexyAI/ConexyAI.csproj" />

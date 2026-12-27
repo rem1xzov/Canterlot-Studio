@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
  <PropertyGroup>
-  <Version>0.4.1</Version><TargetFramework>net10.0-windows</TargetFramework><UseWindowsForms>true</UseWindowsForms>
+  <Version>0.4.2</Version><TargetFramework>net10.0-windows</TargetFramework><UseWindowsForms>true</UseWindowsForms>
   <OutputType>WinExe</OutputType><AssemblyName>Canterlot.Studio</AssemblyName>
   <ApplicationIcon>assets/studio.ico</ApplicationIcon><Product>Canterlot Studio</Product>
   <AppHostRelativeDotNet>runtime</AppHostRelativeDotNet>
@@ -9,7 +9,9 @@
  </PropertyGroup>
  <ItemGroup>
   <Compile Remove="pack/**"/>
+  <PackageReference Include="System.Speech" Version="10.0.0"/>
   <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26"/>
+  <ProjectReference Include="../native/Canterlot.Update/Canterlot.Update.csproj"/>
   <ProjectReference Include="../native/Canterlot.Protocol/Canterlot.Protocol.csproj"/>
   <ProjectReference Include="../src/Canterlot.Storage/Canterlot.Storage.csproj"/>
   <Content Include="assets/**/*" CopyToOutputDirectory="PreserveNewest"/>

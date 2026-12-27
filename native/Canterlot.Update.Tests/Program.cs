@@ -34,8 +34,10 @@ internal static class Program
         foreach(var file in new[]{PackageTree.App,PackageTree.Helper}) File.WriteAllText(Path.Combine(dir,file),version);
         File.WriteAllText(Path.Combine(dir,PackageTree.Marker),JsonSerializer.Serialize(new{product="CanterlotStudio",version,files=new[]{PackageTree.App,PackageTree.Helper}}));
     }
-    static async Task Main()
+    static async Task Main(string[] args)
     {
+        if(args.Length>0){await PortableCases.Windows(args);return;}
+        await PortableCases.Feed();
         string temp=Directory.CreateTempSubdirectory("canterlot-test-").FullName;
         try
         {

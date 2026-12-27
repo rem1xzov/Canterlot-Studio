@@ -17,6 +17,8 @@ if(args.Length>0 && args[0]=="capture"){
     };
     Console.Write(captured);return;
 }
+if(args is ["local-installed", var installedModel]){await LocalDiscoveryChecks.Installed(installedModel);return;}
+await LocalDiscoveryChecks.Run();
 static async Task Check(string name,string key,int status,string? error=null){
     var p=Providers.All.Single(x=>x.Name==name);
     try{

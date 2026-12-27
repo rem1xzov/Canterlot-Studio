@@ -6,10 +6,11 @@ using System.Net.Http.Headers;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 
-sealed class Studio : Form
+sealed partial class Studio : Form
 {
     const string Home = "https://canterlot.invalid/index.html";
     readonly WebView2 browser = new(){ Dock=DockStyle.Fill, DefaultBackgroundColor=Color.FromArgb(13,14,17) };
+    readonly DesktopUpdates updates = new();
     readonly StudioStore store = new();
     readonly StudioHost host = new();
     readonly JsonSerializerOptions json = new(JsonSerializerDefaults.Web);
@@ -30,12 +31,15 @@ sealed class Studio : Form
         catch(Exception ex){MessageBox.Show(ex.Message,"Canterlot Studio");}
     }
     Studio(){
+        MediaInit();
         Text="Canterlot Studio"; Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         MinimumSize=new Size(880,560);Size=new Size(1350,850);StartPosition=FormStartPosition.CenterScreen;
         BackColor=browser.DefaultBackgroundColor;Controls.Add(browser);
-        if(Directory.Exists(store.LastWorkspace))root=store.LastWorkspace!;
+        root=Directory.Exists(store.LastWorkspace)?store.LastWorkspace!:store.ChatWorkspace;
         if(File.Exists(data+".profile") && int.TryParse(File.ReadAllText(data+".profile"),out var i) && i>=0 && i<store.Profiles.Count)index=i;
-        FormClosing+=(_,_)=>{pending?.TrySetResult(false);active?.Cancel();};
+        session=store.SelectedSession(root,Profile);
+        FormClosing+=(_,e)=>{if(updates.Installing){e.Cancel=true;return;}pending?.TrySetResult(false);active?.Cancel();};
+        FormClosed+=(_,_)=>updates.Dispose();
     }
     protected override async void OnShown(EventArgs e){
         base.OnShown(e);
@@ -59,16 +63,24 @@ sealed class Studio : Form
         }catch(Exception ex){MessageBox.Show("Не удалось запустить WebView2. "+ex.Message,Text);Close();}
     }
     void Post(object message){
-        if(!IsDisposed && !browser.IsDisposed)browser.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(message,json));
+        if(!IsDisposed && !browser.IsDisposed && browser.CoreWebView2!=null)browser.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(message,json));
     }
     void Sync(){
         var p=Profile;
-        var list=root==""?Array.Empty<ChatSession>():store.Sessions(root,p);
+        var list=store.Sessions(root,p);
         if(!list.Any(x=>x.Id==session))session="default";
-        Post(new{type="state",profiles=store.Profiles,providers=Providers.All.Select(x=>new{x.Name,x.Address,x.Group,x.Key,x.Cli,installed=x.Cli!=null&&Subscription.Locate(x.Cli)!=null,saved=x.Key&&!string.IsNullOrEmpty(store.ReadKey(p.Id,x.Address))}),index,root,session,sessions=list,
+        SyncMedia();
+        Post(new{type="state",search=SearchState(),profiles=store.Profiles,providers=Providers.All.Select(x=>new{x.Name,x.Address,x.Group,x.Key,x.Cli,installed=x.Cli!=null&&Subscription.Locate(x.Cli)!=null,saved=x.Key&&!string.IsNullOrEmpty(store.ReadKey(p.Id,x.Address))}),index,root,session,sessions=list,
+            chatOnly=store.IsChatWorkspace(root),modelConfigured=Ready(p),memory=store.Memory(root,p),
             saved=!string.IsNullOrEmpty(store.ReadKey(p.Id,p.Endpoint)),
-            messages=root==""?Array.Empty<ChatMessage>():store.History(root,p,session)});
+            messages=store.History(root,p,session)});
     }
+    bool Ready(PonyProfile p){
+        var provider=Providers.Find(p.Endpoint);
+        return store.HasConfiguredModel(p)&&(provider?.Key!=true||!string.IsNullOrEmpty(store.ReadKey(p.Id,p.Endpoint)))&&
+            (provider?.Cli is not string cli||Subscription.Locate(cli)!=null);
+    }
+    void MemoryState()=>Post(new{type="memoryState",memory=store.Memory(root,Profile)});
     async void Receive(object? sender,CoreWebView2WebMessageReceivedEventArgs args){
         if(args.Source!=Home)return;
         try{
@@ -78,24 +90,37 @@ sealed class Studio : Form
             var action=Get("action");
             if(action=="stop"){active?.Cancel();pending?.TrySetResult(false);return;}
             if(action=="confirm"){pending?.TrySetResult(m.GetProperty("yes").GetBoolean());return;}
-            if(active!=null||testing)return;
+            if(action=="init"){Sync();updates.Init(Post);return;}
+            if(action=="update_check"){await updates.Check(Post,true);return;}
+            if(updates.Installing)return;
+            if(action=="update_install"){
+                if(active!=null||testing||MicBusy){Post(new{type="error",message="Дождитесь окончания текущей задачи перед обновлением."});return;}
+                if(await updates.Install(Post))Close();
+                return;
+            }
+            if(active!=null||testing){Post(new{type="error",message="Дождитесь завершения текущей операции."});return;}
+            if(ReceiveMedia(action,Get))return;
             switch(action){
+                case "discoverLocalModels":Post(new {type="localModels",services=await LocalModelDiscovery.DiscoverAsync()});return;
+                case "searchVerify":case "searchForget":await SearchAction(action,m);break;
+                case "openSearchSource":await OpenSearchSource(m);return;
+                case "chatHome":root=store.ChatWorkspace;store.LastWorkspace=null;session=store.SelectedSession(root,Profile);break;
                 case "open":case "new":
-                    if(action=="open"||root==""){
+                    if(action=="open"){
                         using var dialog=new FolderBrowserDialog{Description="Открыть проект",UseDescriptionForTitle=true,InitialDirectory=root};
                         if(dialog.ShowDialog(this)!=DialogResult.OK){Post(new{type="cancel"});return;}
-                        store.LastWorkspace=root=dialog.SelectedPath;session="default";
+                        store.LastWorkspace=root=dialog.SelectedPath;session=store.SelectedSession(root,Profile);
                     }
                     if(action=="new" && store.History(root,Profile,session).Count>0){
                         var chat=new ChatSession(Guid.NewGuid().ToString("N"),"Новый чат");
-                        store.SaveSession(root,Profile,chat);session=chat.Id;
+                        store.SaveSession(root,Profile,chat);session=chat.Id;store.SelectSession(root,Profile,session);
                     }
                     break;
-                case "select":session=Get("session");break;
+                case "select":store.SelectSession(root,Profile,Get("session"));session=Get("session");break;
                 case "profile":
                     int id=m.GetProperty("index").GetInt32();
                     if(id<0||id>=store.Profiles.Count)return;
-                    index=id;session="default";File.WriteAllText(data+".profile",id.ToString());break;
+                    index=id;session=store.SelectedSession(root,Profile);File.WriteAllText(data+".profile",id.ToString());break;
                 case "login":
                     var cli=Providers.Find(Get("endpoint"))?.Cli??throw new ArgumentException("Выберите подписку.");
                     Subscription.Login(cli);
@@ -126,13 +151,15 @@ sealed class Studio : Form
                     var updated=p with{Endpoint=address,Model=provider?.Name!=null&&provider.Cli!=null?provider.Name:Get("model")};
                     store.UpdateProfile(updated);
                     if(key!="")store.SaveKey(p.Id,key,Profile.Endpoint);
-                    if(updated!=p)session="default";
+                    store.MarkConfigured(updated);if(updated!=p)session=store.SelectedSession(root,updated);
                     break;
                 case "forget":store.ForgetKey(Profile.Id,Get("endpoint"));break;
+                case "memorySave":store.ConfigureMemory(root,Profile,m.GetProperty("enabled").GetBoolean(),m.GetProperty("recall").GetBoolean(),Get("personalization"));MemoryState();return;
+                case "memoryPut":store.PutMemory(root,Profile,Get("id"),Get("text"));MemoryState();return;
+                case "memoryDelete":store.DeleteMemory(root,Profile,Get("id"));MemoryState();return;
                 case "send":
-                    if(root=="")throw new ArgumentException("Выберите папку проекта.");
-                    if(!await SendTurn(Get("text"),m.GetProperty("web").GetBoolean()))return;break;
-                case "init":break;
+                    if(!Ready(Profile)){Post(new{type="needsModel"});return;}
+                    if(!await SendTurn(Get("text"),m.GetProperty("web").GetBoolean(),m.TryGetProperty("recall",out var recall)&&recall.ValueKind==JsonValueKind.True))return;break;
                 default:return;
             }
             Sync();
@@ -146,10 +173,11 @@ sealed class Studio : Form
                 _=>"Не удалось выполнить запрос. Проверьте подключение, модель и доступ к проекту."}});
         }
     }
-    async Task<bool> SendTurn(string text,bool web){
+    async Task<bool> SendTurn(string text,bool web,bool recall=false){
+        if(MicBusy)throw new ArgumentException("Остановите диктовку и проверьте текст перед отправкой.");
         if(text.Length is 0 or >24000)throw new ArgumentException("Введите до 24 000 символов.");
         var p=Profile;
-        var history=store.History(root,p,session);
+        var stage=store.IsChatWorkspace(root)?"chat":"single";
         using var cts=new CancellationTokenSource();
         active=cts;
         try{
@@ -158,27 +186,32 @@ sealed class Studio : Form
                 Post(new{type="review",title,details});
                 try{return await pending.Task.WaitAsync(cts.Token);}finally{pending=null;}
             }
+            var prior=store.Recall(root,p,session,text,recall);
+            if(prior.Count>0&&!await Review("Передать фрагменты прошлого чата?",p.Name+" · "+p.Model+" · "+p.Endpoint+"\n\n"+StudioStore.RenderExcerpts(prior)))prior=[];
+            var input=store.Input(root,p,session,text,prior);
+            var providerText=input.Text;
+            var history=input.History;
             string result;
+            var media=await composerFiles.PrepareAsync(providerText,p.Endpoint,p.Model,store.ReadKey(p.Id,p.Endpoint),Review,cts.Token);
+            if(composerFiles.HasItems){composerFiles.Clear();PostChips();}
             var provider=Providers.Find(p.Endpoint);
+            var verifiedSearch=SearchForTurn(web);
             if(provider?.Cli is string cli){
+                if(web)throw new ArgumentException("Проверенный веб-поиск в режиме подписки недоступен.");
                 var path=Subscription.Locate(cli)??throw new ArgumentException($"Не найден {cli}.exe");
                 var detail=$"{path}\n\nПапка: {root}\n\nCLI получит запрос и недавнюю историю этого чата. Он может читать файлы проекта. Действуют настройки и лимиты внешнего CLI. Подтверждения инструментов Canterlot не применяются."+
                     (cli=="copilot"?" Текст запроса будет виден в аргументах процесса.":"");
                 if(!await Review("Передать задачу в "+provider.Name+"?",detail))throw new ArgumentException("Передача отменена.");
                 Post(new{type="event",kind="status",value="Ожидаю ответ · "+provider.Name});
-                result=await Subscription.Run(cli,root,p.Id,p.Prompt,history.Select(h=>(h.Role,h.Text)),text,cts.Token);
+                result=await Subscription.Run(cli,root,p.Id,p.Prompt,history.Select(h=>(h.Role,h.Text)),media.Prompt,cts.Token);
             }else{
             Providers.RequireKey(provider,store.ReadKey(p.Id,p.Endpoint)??"",false);
-            result=await host.RunAsync(root,p.Endpoint,p.Model,store.ReadKey(p.Id,p.Endpoint),p.Id,text,
-                history.Select(h=>(h.Role,h.Text)).ToArray(),Review,(kind,value)=>Post(new{type="event",kind,value}),cts.Token,"single",web);
+            result=await host.RunAsync(root,p.Endpoint,p.Model,store.ReadKey(p.Id,p.Endpoint),p.Id,media.Prompt,
+                history.Select(h=>(h.Role,h.Text)).ToArray(),Review,(kind,value)=>Post(new{type="event",kind,value}),cts.Token,stage,web,search:verifiedSearch,picture:media.Picture);
             }
-            if(result.Length>32768){
-                Post(new{type="long",result});
-                return false;
-            }
-            store.Append(root,p,new ChatMessage("user",text),session);
-            store.Append(root,p,new ChatMessage("assistant",result),session);
-            if(history.Count==0){
+            bool first=store.History(root,p,session).Count==0;
+            store.AppendTurn(root,p,session,text,result);
+            if(first){
                 string title=string.Join(" ",text.Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries));
                 store.SaveSession(root,p,new ChatSession(session,title[..Math.Min(72,title.Length)]));
             }

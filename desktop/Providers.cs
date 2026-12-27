@@ -9,9 +9,7 @@ internal record Provider(string Name,string Address,string Group,bool Key=false,
 internal static class Providers
 {
     internal static readonly Provider[] All=[
-        new("LM Studio","http://127.0.0.1:1234/v1","Локально"),
-        new("Ollama","http://127.0.0.1:11434/v1","Локально"),
-        new("llama.cpp","http://127.0.0.1:8080/v1","Локально"),
+        ..LocalModelDiscovery.Defaults.Select(r => new Provider(r.Name,r.Endpoint,"Локально")),
         new("OpenAI","https://api.openai.com/v1","API",true),
         new("OpenRouter","https://openrouter.ai/api/v1","API",true),
         new("Anthropic","https://api.anthropic.com/v1","API",true),

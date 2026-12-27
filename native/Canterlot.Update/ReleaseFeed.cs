@@ -24,7 +24,7 @@ internal sealed class ReleaseFeed(HttpClient http)
         value.Length <= 32 && Regex.IsMatch(value, @"\A(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\z", RegexOptions.CultureInvariant)
         && Version.TryParse(value, out var version) ? version : throw new InvalidDataException("Expected a stable version: X.Y.Z.");
 
-    internal async Task<UpdateOffer?> Latest(string current, CancellationToken ct)
+    internal async Task<UpdateOffer?> Latest(string current, CancellationToken ct, bool portable = false)
     {
         var installed = Parse(current);
         using var request = new HttpRequestMessage(HttpMethod.Get, Api);
@@ -41,7 +41,7 @@ internal sealed class ReleaseFeed(HttpClient http)
         string? tag = root.GetProperty("tag_name").GetString();
         if (root.GetProperty("prerelease").GetBoolean() || root.GetProperty("draft").GetBoolean()) return null;
         if (tag is null || !tag.StartsWith('v') || Parse(tag[1..]) <= installed) return null;
-        var ver = tag[1..]; var name = $"Canterlot-Studio-{ver}-win-x64.zip";
+        var ver = tag[1..]; var name = portable ? "Canterlot-Studio.exe" : $"Canterlot-Studio-{ver}-win-x64.zip";
         var address = $"https://github.com/rem1xzov/Canterlot-Studio/releases/download/{tag}/{name}";
         var files = root.GetProperty("assets").EnumerateArray().Where(a => a.GetProperty("name").GetString()==name).ToList();
         if (files.Count != 1) throw new InvalidDataException("Release has no unique compatible Windows package.");

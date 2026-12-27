@@ -76,7 +76,7 @@ internal static class Program
             if(msg.TryGetProperty("tools",out var tools))
             {
                 if(tools.ValueKind != JsonValueKind.Array || tools.GetArrayLength()>30) throw new InvalidDataException();
-                foreach(var tool in tools.EnumerateArray()) if(tool.GetString() is string t && Supported.Contains(t) && !chat) allowed.Add(t);
+                foreach(var tool in tools.EnumerateArray()) if(tool.GetString() is string t && Supported.Contains(t) && (!chat || t is "web_search" or "fetch_web_page")) allowed.Add(t);
             }
             if(mode is "plan" or "readonly") allowed.IntersectWith(["file_read","workspace_list_files"]);
             var history=new List<ChatMessage>();
@@ -92,6 +92,11 @@ internal static class Program
             }
             scratch=Directory.CreateTempSubdirectory("canterlot-turn-").FullName;
             var hub=LocalServices.Hub(Emit);
+            TurnPicture? picture=null;
+            if(msg.TryGetProperty("picture",out var pic) && pic.ValueKind!=JsonValueKind.Null){
+                picture=new TurnPicture(Field(pic,"id",32),Field(pic,"jpeg",((TurnPicture.Limit+2)/3)*4));
+                picture.Validate(uri.AbsoluteUri,model);
+            }
             using var http=new HttpClient(new BoundedTransport(uri,new SocketsHttpHandler{AllowAutoRedirect=false,UseProxy=false,UseCookies=false,ConnectTimeout=TimeSpan.FromSeconds(15),MaxResponseHeadersLength=32}));
             var routes=LocalServices.Routes(uri,model,key);
             var llm=new ConexyLlmClient(http,NullLogger<ConexyLlmClient>.Instance,Options.Create(new AiUpstreamOptions()),hub,routes);
@@ -114,7 +119,7 @@ internal static class Program
                 LocalServices.Closed<IConexyBashService>(),new ConexyTodoService(hub, NullLogger<ConexyTodoService>.Instance),
                 LocalServices.Closed<IWebSearchService>(),hub,
                 LocalServices.Closed<IDangerousCommandClassifier>(),LocalServices.Closed<ICommandApprovalClassifier>(),
-                LocalServices.Closed<IPendingActionService>(),LocalServices.Budget,LocalServices.History(voice,history,preference,stage,chat),
+                LocalServices.Closed<IPendingActionService>(),LocalServices.Budget,LocalServices.History(voice,history,preference,stage,chat,picture),
                 NullLogger<ConexyAgentRunner>.Instance,LocalServices.Closed<IDocumentService>(),
                 Options.Create(new AgentOptions{ MaxIterations=12,AuditEnabled=false,MaxSelfCorrectionAttempts=2,ContextWindowTokens=32768,ContextReservedTokens=4096 }),
                 LocalServices.Closed<IWebPageFetcher>(),LocalServices.Closed<IChatSearchRepository>(),routes:routes)
@@ -122,7 +127,7 @@ internal static class Program
                 LocalCapability=tool=>allowed.Contains(tool) || (!chat && allowed.Count>0 && tool=="todo_write"),
                 LocalDispatch=(call,ct)=>bus.Call(call,ct)
             };
-            var job=new ConexyJob(Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),ConexyModelType.ConexyCoder,prompt,Incognito:true);
+            var job=new ConexyJob(Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),chat?ConexyModelType.ConexyCowork:ConexyModelType.ConexyCoder,prompt,Incognito:true);
             var context=new ConversationContext(job.TaskId,job.ChatId,job.UserId,runner.GetSystemPrompt(job.ModelType),prompt,Incognito:true,AuxiliaryContext:false);
             var answer=await runner.RunLoopAsync(job,context,cts.Token);
             cts.Token.ThrowIfCancellationRequested();

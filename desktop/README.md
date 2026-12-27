@@ -16,7 +16,7 @@ pwsh -File ./desktop/Portable.ps1
 dotnet run --project ci/acceptance/CoreSmoke -- wire (Resolve-Path ./artifacts/private/package/core-host/Harmony.ConexyHost.exe).Path
 ```
 
-Фронтенд использует ChatLayout, BottomSheet, стили, иконки и модуль движения из [ConexyAI](https://github.com/rem1xzov/ConexyAI/tree/ad30a756dcbf4645275d90815432a26a42fbe92b/frontend/src). WebView2 загружает локальные ресурсы. Program.cs связывает события React с StudioStore и StudioHost. Переносимый клиент использует один агентный цикл. Командный режим, установщик и автоматическое обновление относятся к старому клиенту WPF.
+Фронтенд использует ChatLayout, BottomSheet, стили, иконки и модуль движения из [ConexyAI](https://github.com/rem1xzov/ConexyAI/tree/ad30a756dcbf4645275d90815432a26a42fbe92b/frontend/src). WebView2 загружает локальные ресурсы. Program.cs связывает события React с StudioStore и StudioHost. Переносимый клиент использует один агентный цикл. Командный режим и старый установщик относятся к прежнему клиенту WPF. Начиная с 0.4.2 актуальный переносимый клиент имеет собственное автообновление.
 
 Для проверки интерфейса запустите собранный EXE, откройте настройки, выберите локальный сервер, загрузите список моделей и откройте тестовую папку. Закройте приложение и запустите тот же EXE повторно.
 

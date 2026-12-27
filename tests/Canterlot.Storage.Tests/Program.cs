@@ -14,6 +14,23 @@ try{
     var vault=new MemoryVault();string data=Dir("data"),ws=Dir("workspace"),other=Dir("elsewhere");
     var store=new StudioStore(data,vault);const string id="rainbow-dash";
     var original=store.Profiles[0];
+    Test("search credential proof is route-specific, persists, rotates, and never enables guessed endpoints",()=>{
+        var p=original with{Endpoint="https://api.deepseek.com/v1"};
+        Expect(!store.SearchVerified(p,"deepseek","model-fixture"));
+        store.ConfirmSearch(p,"deepseek","model-fixture");
+        var again=new StudioStore(data,vault);
+        Expect(again.SearchVerified(p,"deepseek","model-fixture")&&!again.SearchVerified(p,"deepseek","changed"));
+        Expect(!again.SearchVerified(original,"deepseek","model-fixture")&&!again.SearchVerified(p with{Id="rarity"},"deepseek","model-fixture"));
+        again.ConfirmSearch(p,"brave","search-only-fixture");
+        Expect(again.ReadSearchKey(p)=="search-only-fixture" && again.ReadSearchKey(original)==null && again.ReadKey(p.Id,p.Endpoint)==null);
+        Expect(again.SearchVerified(p,"brave","search-only-fixture")&&!again.SearchVerified(p,"deepseek","model-fixture"));
+        again.ConfirmSearch(p,"openai","model-fixture");
+        Expect(again.SearchVerified(p,"openai","model-fixture")&&!again.SearchVerified(p with{Model=p.Model+"-different"},"openai","model-fixture"));
+        again.ForgetSearch(p,"openai");
+        Expect(!again.SearchVerified(p,"openai","model-fixture"));
+        again.ForgetSearch(p,"brave");
+        Expect(again.ReadSearchKey(p)==null&&!again.SearchVerified(p,"brave","search-only-fixture"));
+    });
     Test("11 persistent slugs and distinct colors",()=>Expect(store.Profiles.Count==11 && store.Profiles.DistinctBy(x=>x.Id).Count()==11 && store.Profiles[1].Id=="twilight-sparkle" && store.Profiles.DistinctBy(x=>x.Color).Count()==11));
     Test("local preferences survive reopening; no background update by default",()=>{
         Expect(!store.CheckUpdatesOnStart);store.LastWorkspace=ws;store.CheckUpdatesOnStart=true;
@@ -43,6 +60,46 @@ try{
     Test("unsafe session IDs, message roles and unbounded text rejected",()=>{
         Throws<ArgumentException>(()=>store.SaveSession(ws,id,new("../x","outside")));Throws<ArgumentException>(()=>store.Append(ws,id,new("system","act")));
         Throws<ArgumentException>(()=>store.Append(ws,id,new("user",new string('a',32769))));});
+    Test("default conversation workspace, selected model and selected chat survive restart",()=>{
+        var a=new StudioStore(Sub("chat-defaults"),vault);var p=a.Profiles[0];
+        Expect(a.LastWorkspace==null && a.IsChatWorkspace(a.ChatWorkspace)&&!a.IsChatWorkspace(ws) && !a.HasConfiguredModel(p));
+        a.MarkConfigured(p);var sid=Guid.NewGuid().ToString("N");a.SaveSession(a.ChatWorkspace,p,new(sid,"Greeting"));
+        a.SelectSession(a.ChatWorkspace,p,sid);a.AppendTurn(a.ChatWorkspace,p,sid,"Привет","Привет, Богдан");
+        var b=new StudioStore(Sub("chat-defaults"),vault);
+        Expect(b.HasConfiguredModel(p)&&b.SelectedSession(b.ChatWorkspace,p)==sid&&b.Input(b.ChatWorkspace,p,sid,"А что я сказал?",[]).History.Count==2);
+        Expect(b.SelectedSession(ws,p)=="default"&&b.SelectedSession(b.ChatWorkspace,a.Profiles[1])=="default");
+    });
+    Test("pair persistence handles long replies, bounded recall and latest session after restart",()=>{
+        var isolated=new StudioStore(Sub("pair-store"),vault);var p=isolated.Profiles[0];var w=isolated.ChatWorkspace;
+        isolated.AppendTurn(w,p,"default","root first",new string('x',55_000)+"longtail");
+        var b=new StudioStore(Sub("pair-store"),vault);var saved=b.History(w,p);
+        Expect(saved.Count==2&&saved[1].Text.Length<=32768&&saved[1].Text.EndsWith("longtail"));
+        for(int i=0;i<80;i++)b.AppendTurn(w,p,"default","request "+i,"response "+i);
+        var hist=b.History(w,p);Expect(hist.Count<=120&&hist[0].Role=="user"&&hist[^1].Text=="response 79");
+        var input=b.Input(w,p,"default","now",[]);Expect(input.History.Count==16 && input.History[0].Role=="user"&&input.History[^1].Text=="response 79");
+        Throws<ArgumentException>(()=>b.AppendTurn(w,p,"default","new"," "));Expect(b.History(w,p).SequenceEqual(hist));
+    });
+    Test("memory is local and opt-in; reviewed excerpts and editable notes cannot cross routes",()=>{
+        var a=new StudioStore(Sub("recall-scope"),vault);var p=a.Profiles[0];var w=a.ChatWorkspace;const string req="Сделай как в прошлом чате";
+        a.AppendTurn(w,p,"default","Цвет логотипа?","Пусть будет лиловый.");
+        string newer=Guid.NewGuid().ToString("N");a.SaveSession(w,p,new(newer,"next chat"));
+        a.AppendTurn(w,p,newer,"new question","new answer");Expect(a.Recall(w,p,newer,req,false).Count==0);
+        a.PutMemory(w,p,null,"Small commits");var note=a.Memory(w,p).Entries.Single();a.PutMemory(w,p,note.Id,"Use small commits");
+        Expect(!a.Input(w,p,newer,req,[]).Text.Contains("commits"));a.ConfigureMemory(w,p,true,true,"Русский, кратко");
+        var b=new StudioStore(Sub("recall-scope"),vault);
+        Expect(b.Recall(w,p,newer,"Привет",false).Count==0&&b.Recall(w,p,newer,"explicit",true).Count==2);
+        var recall=b.Recall(w,p,newer,req,false);var approval=b.Input(w,p,newer,req,recall);var denial=b.Input(w,p,newer,req,[]);
+        Expect(approval.Text.Contains("лиловый")&&approval.Text.Contains("Use small commits")&&approval.Text.Contains("Русский, кратко")&&!denial.Text.Contains("лиловый"));
+        foreach(var route in new[]{p with{Model="other-model"},p with{Endpoint="https://another.test/v1"},a.Profiles[1]}){
+            Expect(b.Recall(w,route,newer,req,true).Count==0&&b.Input(w,route,newer,req,[]).Text==req&&b.History(w,route,newer).Count==0);
+        }
+        Expect(b.Input(ws,p,newer,req,[]).Text==req);
+        Throws<ArgumentException>(()=>b.PutMemory(w,p,null,"api_key=synthetic-secret-DO-NOT-STORE"));
+        b.AppendTurn(w,p,"default","api_key=synthetic-secret-DO-NOT-SEND","ordinary text");
+        Expect(!StudioStore.RenderExcerpts(b.Recall(w,p,newer,req,true)).Contains("DO-NOT-SEND"));
+        b.DeleteMemory(w,p,note.Id);Expect(b.Memory(w,p).Entries.Length==0);
+        b.ConfigureMemory(w,p,false,true,"");Expect(b.Recall(w,p,newer,req,true).Count==0&&b.Input(w,p,newer,req,recall).Text==req);
+    });
     Test("read-only legacy allowlist migration keeps role/route/model and compatible vault target",()=>{
         var ld=Dir("Harmony");var ls=store.Profiles.Select(p=>new[]{p.Name,p.Role,p.Color[1..],p.Prompt}).ToArray();ls[0][1]="Legacy";
         var legacyText=JsonSerializer.Serialize(new{team=ls,@base="https://host.test/v1",model="default",routes=new Dictionary<string,string>{{"0","https://other.test/v1"}},models=new Dictionary<string,object>{{"https://other.test/v1",new Dictionary<string,string>{{"0","legacy-model"}}}},api_key="fake-old-do-not-copy"});

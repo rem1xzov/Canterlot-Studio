@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 using Microsoft.Win32.SafeHandles;
 namespace Canterlot.Studio;
 internal sealed record ToolResult(string Text,bool Error=false,bool Executed=false);
-internal sealed partial class WorkspaceTools(string root,VisibleText filter,Func<string,string,Task<bool>> review)
+internal sealed partial class WorkspaceTools(string root,VisibleText filter,Func<string,string,Task<bool>> review,VerifiedSearch? search=null)
 {
     static readonly UTF8Encoding Utf8=new(false,true);
     readonly Dictionary<string,string?> observed=new(OperatingSystem.IsWindows()?StringComparer.OrdinalIgnoreCase:StringComparer.Ordinal);
@@ -94,6 +94,9 @@ internal sealed partial class WorkspaceTools(string root,VisibleText filter,Func
                     if(!await review("Запустить локальную команду?",root+"\n\n"+cmd+"\n\nКоманда работает с правами вашего пользователя. Это не песочница. Отдельно запущенные процессы могут пережить Stop.").WaitAsync(ct))return new("Пользователь отказался. Команда не запускалась.",true);
                     return await Shell(root,cmd,ct);
                 }
+                case "web_search" when search!=null:
+                    try{return new(await search.RunAsync(args,review,ct));}
+                    catch(InvalidOperationException ex){return new(filter.Clean(ex.Message),true); }
                 case "web_search": case "fetch_web_page":if(name=="fetch_web_page"&&filter.Sensitive(Uri.UnescapeDataString(Prop(args,"url"))))throw new InvalidDataException();return new(Clip(await StudioWeb.RunAsync(name,args,review,ct)));
                 default:throw new InvalidDataException();
             }

@@ -20,7 +20,7 @@ function bridgeFixture({names,roles}) {
     postMessage(m) {
       switch (m.action) {
         case 'init': break
-        case 'models': return emit({type:'models',ids:['fixture/local-a','fixture/local-b']})
+        case 'discoverLocalModels': return emit({type:'localModels',services:[{name:'LM Studio',endpoint:providers[0].address,status:'ready',models:[{id:'fixture/local-a',loaded:true},{id:'fixture/local-b',loaded:false}]}]})
         case 'profile': state.index=m.index; break
         case 'save': state.profiles[state.index].model=m.model; break
         default: throw new Error('Unexpected host operation: '+m.action)
@@ -91,16 +91,16 @@ async function run(browser,scale,light,reduced) {
     assert.match(await page.locator('.person').innerText(),/Твайлайт/)
     await page.locator('.modelpicker__trigger').click()
     panel=await inspect(page,'Подключение модели')
-    await panel.getByRole('button',{name:'Получить модели'}).click()
-    await panel.getByRole('button',{name:'fixture/local-b',exact:true}).click()
+    await panel.getByRole('button',{name:/fixture\/local-b/}).click()
     await shot('02-model-picker')
     await panel.getByRole('button',{name:'Сохранить'}).click()
     await panel.waitFor({state:'hidden'})
     assert.equal(await page.locator('.modelpicker__trigger').innerText(),'fixture/local-b')
-    await page.getByRole('button',{name:'Настройки модели'}).click()
-    await inspect(page,'Подключение модели')
+    await page.getByRole('button',{name:'Настройки',exact:true}).click()
+    const prefs=page.getByRole('dialog',{name:'Настройки',exact:true})
+    await prefs.waitFor()
     await page.keyboard.press('Escape')
-    await panel.waitFor({state:'hidden'})
+    await prefs.waitFor({state:'hidden'})
     assert.deepEqual(errors,[]);assert.deepEqual(external,[])
     console.log('PASS both pickers, selection/save/Escape; scale='+scale+', '+(light?'light':'dark')+', reducedMotion='+reduced)
   } finally {await ctx.close()}

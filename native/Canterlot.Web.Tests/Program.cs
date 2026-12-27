@@ -54,3 +54,5 @@ using (var cts=new CancellationTokenSource(20)){
     catch(OperationCanceledException){}
 }
 Console.WriteLine("Web source contract: public address filters, canonical URL, pinned Wiki query, parsed text/provenance limits, individual consent, cancellation PASS (no network)");
+await SearchCases.Run();
+await GroundedCases.Run();

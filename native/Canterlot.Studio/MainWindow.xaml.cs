@@ -188,7 +188,7 @@ public partial class MainWindow : Window
                         operations.Event(kind,value);if(kind is "tool" or "result")CurrentStatus.Text=p.Name+" · "+value;
                     });
                 }
-                var final=await host.RunAsync(root,p.Endpoint,p.Model,key,p.Id,input,historyWire,(a,b)=>Review(a,b,token),OnEvent,token,stage,WebConsent.IsChecked==true);
+                var final=await host.RunAsync(root,p.Endpoint,p.Model,key,p.Id,input,historyWire,(a,b)=>Review(a,b,token),OnEvent,token,stage,WebConsent.IsChecked==true,legacyEncyclopedia:true);
                 token.ThrowIfCancellationRequested();answer.Text=final.Length==0?"Ответ без текста":final;
                 results.Add(team?p.Name+": "+answer.Text:answer.Text);
             }
