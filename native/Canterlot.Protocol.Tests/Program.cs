@@ -108,6 +108,8 @@ try{
   Check(partialEvent&&partial.Contains("Неполный результат")&&!partial.Contains("private failure")&&File.ReadAllText(path)=="changed","partial save retained and failure redacted");
   var schedule=new List<TeamStep>();
   var adaptive=await TeamOrchestrator.RunAsync(["princess-celestia","rainbow-dash","fluttershy"],"Implement the requested change",(call,_)=>{
+    if(call.Phase=="plan")return Task.FromResult(Json(new{kind="edit",requirements=new[]{new{quote="Implement the requested change",check="Changed file and passing project tests"}}}));
+    if(call.Stage=="implement")call.Context.Record("file_write",J(new{path="demo.txt"}),"Сохранено: demo.txt",false,false);
     if(call.Stage=="implement")call.Context.Record("bash",J(new{command="node --test"}),"exit 0\n# tests 1\n# suites 0\n# pass 1\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n",false,true);
     return Task.FromResult("done");
   },schedule.Add,default);
