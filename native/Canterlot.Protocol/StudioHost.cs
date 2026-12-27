@@ -40,7 +40,7 @@ public sealed class StudioHost
         var index=int.TryParse(profile,out var n) && n>=0 && n<11 ? n : Array.FindIndex(Names,p=>p.Equals(profile,StringComparison.OrdinalIgnoreCase));
         if(index<0) throw new ArgumentException("Неизвестный профиль.");
         var tools=new WorkspaceTools(workspace,redact,review);
-        var ps=launch(); SafeEnvironment(ps,false);ps.UseShellExecute=false;ps.CreateNoWindow=true;ps.RedirectStandardOutput=true;ps.RedirectStandardInput=true;ps.RedirectStandardError=true;
+        var ps=launch(); SafeEnvironment(ps,false); InheritHostRuntime(ps); ps.UseShellExecute=false;ps.CreateNoWindow=true;ps.RedirectStandardOutput=true;ps.RedirectStandardInput=true;ps.RedirectStandardError=true;
         ps.StandardInputEncoding=new UTF8Encoding(false); ps.StandardOutputEncoding=new UTF8Encoding(false,true);
         using var proc=new Process{StartInfo=ps};using var deadline=CancellationTokenSource.CreateLinkedTokenSource(token);deadline.CancelAfter(TimeSpan.FromMinutes(8));
         try {
@@ -82,6 +82,17 @@ public sealed class StudioHost
     }
     static string? Type(JsonElement m)=>m.GetProperty("type").GetString();
     internal static void Kill(Process p){try{if(!p.HasExited)p.Kill(entireProcessTree:true);}catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){} }
+    // The launcher selects a private .NET root only for this process. Do not copy arbitrary
+    // parent environment variables into the harness, nor pass this root to shell tools.
+    static void InheritHostRuntime(ProcessStartInfo ps)
+    {
+        if(!OperatingSystem.IsWindows()) return;
+        var root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","Canterlot Studio Desktop");
+        var app=Path.Combine(root,"app"); var runtime=Path.Combine(root,"runtime");
+        if(string.Equals(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory),app,StringComparison.OrdinalIgnoreCase)
+           && string.Equals(Environment.GetEnvironmentVariable("DOTNET_ROOT_X64"),runtime,StringComparison.OrdinalIgnoreCase)
+           && File.Exists(Path.Combine(runtime,"dotnet.exe"))) ps.Environment["DOTNET_ROOT_X64"]=runtime;
+    }
     internal static void SafeEnvironment(ProcessStartInfo ps,bool shell){ string[] keys=shell?["SYSTEMROOT","WINDIR","HOME","USERPROFILE","APPDATA","LOCALAPPDATA","TEMP","TMP","TMPDIR","LANG","PATH","PATHEXT"]:["SYSTEMROOT","WINDIR","HOME","USERPROFILE","APPDATA","LOCALAPPDATA","TEMP","TMP","TMPDIR","LANG"];ps.Environment.Clear();foreach(var k in keys) if(Environment.GetEnvironmentVariable(k) is string s) ps.Environment[k]=s;ps.Environment["DOTNET_EnableDiagnostics"]="0";ps.Environment["DOTNET_CLI_TELEMETRY_OPTOUT"]="1";ps.Environment["DOTNET_NOLOGO"]="1"; }
 }
 internal sealed class BoundedFrames(Stream source){ readonly byte[] buf=new byte[8192];int pos,length,total;

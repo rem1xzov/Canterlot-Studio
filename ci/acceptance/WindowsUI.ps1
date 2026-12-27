@@ -1,6 +1,6 @@
 #Requires -Version 5.1
 # Run with Windows PowerShell -STA, on a fresh isolated runner profile.
-param([Parameter(Mandatory)][string]$Package,[Parameter(Mandatory)][string]$ProviderDll)
+param([Parameter(Mandatory)][string]$Package,[Parameter(Mandatory)][string]$ProviderDll,[string]$InstalledShortcut,[string]$ExpectedRuntime)
 $ErrorActionPreference='Stop'
 if($env:GITHUB_ACTIONS -ne 'true' -and $env:CANTERLOT_DISPOSABLE_USER -ne '1'){throw 'Only run under an isolated disposable Windows user, never a real application profile.'}
 Add-Type -AssemblyName UIAutomationClient
@@ -38,8 +38,17 @@ $server=$null;$studio=$null
 try{
     $server=Start-Process -FilePath 'dotnet' -ArgumentList @("`"$ProviderDll`"",'serve',"`"$endpointFile`"") -PassThru
     [void](Wait-For {if(Test-Path -LiteralPath $endpointFile){([IO.File]::ReadAllText($endpointFile) -match '^http://127\.0\.0\.1:[0-9]+/v1$')}} 'loopback fixture')
-    $studio=Start-Process -FilePath (Join-Path $Package 'Canterlot.Studio.exe') -ArgumentList @('--workspace',"`"$workspace`"") -PassThru
+    if ($InstalledShortcut) {
+        $studioExe=Join-Path $Package 'Canterlot.Studio.exe'
+        Start-Process -FilePath $InstalledShortcut -ArgumentList @('--workspace',"`"$workspace`"")
+        $studio=Wait-For {Get-Process -Name 'Canterlot.Studio' -ErrorAction SilentlyContinue|Where-Object {$_.Path -eq $studioExe}|Select-Object -First 1} 'installed shortcut started WPF'
+    } else {$studio=Start-Process -FilePath (Join-Path $Package 'Canterlot.Studio.exe') -ArgumentList @('--workspace',"`"$workspace`"") -PassThru}
     $window=Wait-For {FindGlobalId $studio.Id 'StudioWindow'} 'real WPF main window'
+    if ($ExpectedRuntime) {
+        $clr=@($studio.Modules|Where-Object ModuleName -eq 'coreclr.dll'|ForEach-Object FileName)
+        $prefix=[IO.Path]::GetFullPath($ExpectedRuntime).TrimEnd('\')+'\'
+        if($clr.Count -ne 1 -or !$clr[0].StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)){throw 'Installed launcher did not actually load private CoreCLR.'}
+    }
     foreach($id in 'Composer','Send','ProfilePicker','CheckUpdates'){[void](Wait-For {ById $window $id} "control $id")}
     Click (ById $window 'ProviderSettings')
     $endpoint=Wait-For {FindGlobalId $studio.Id 'Endpoint'} 'connection form'

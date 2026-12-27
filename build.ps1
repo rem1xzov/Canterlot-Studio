@@ -3,7 +3,7 @@
 param(
     [string]$Upstream = (Join-Path (Split-Path $PSScriptRoot) 'ConexyAI-pinned'),
     [switch]$Fetch,
-    [ValidatePattern('^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$')][string]$Version = '0.2.0',
+    [ValidatePattern('^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$')][string]$Version = '0.2.1',
     [string]$Output = (Join-Path $PSScriptRoot 'artifacts/private')
 )
 $ErrorActionPreference='Stop'

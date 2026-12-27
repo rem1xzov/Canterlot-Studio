@@ -1,12 +1,12 @@
 name: Native Canterlot Studio and pinned Conexy
 on:
   push:
-    branches: [main, 'release/v0.2.0']
+    branches: [main, 'release/v0.2.1']
   pull_request:
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish tested stable v0.2.0 release from main (explicit owner request)
+        description: Publish tested stable v0.2.1 release from main (explicit owner request)
         type: boolean
         default: false
         required: true
@@ -50,8 +50,8 @@ jobs:
       - name: Validate exact release archive and unpack it for native tests
         shell: pwsh
         run: |
-          ./ci/verify-release-package.ps1 -Archive artifacts/private/Canterlot-Studio-0.2.0-win-x64.zip -HashFile artifacts/private/Canterlot-Studio-0.2.0-win-x64.zip.sha256 -Version 0.2.0
-          [IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path artifacts/private/Canterlot-Studio-0.2.0-win-x64.zip).Path,(Join-Path $PWD "artifacts/private/tested"))
+          ./ci/verify-release-package.ps1 -Archive artifacts/private/Canterlot-Studio-0.2.1-win-x64.zip -HashFile artifacts/private/Canterlot-Studio-0.2.1-win-x64.zip.sha256 -Version 0.2.1
+          [IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path artifacts/private/Canterlot-Studio-0.2.1-win-x64.zip).Path,(Join-Path $PWD "artifacts/private/tested"))
       - name: Exercise packaged core via synthetic loopback provider
         shell: pwsh
         run: |
@@ -68,22 +68,29 @@ jobs:
       - name: Exercise Windows update, relaunch and cleanup with an offline test package
         shell: pwsh
         run: ./native/Canterlot.Update.SmokeApp/WindowsSwap.ps1
+      - name: Build and verify the user's single installer on Windows
+        shell: pwsh
+        run: |
+          ./installer/build-setup.ps1 -Package artifacts/private/tested -ArtifactDir artifacts/private -Version 0.2.1
+          ./ci/acceptance/WindowsSetup.ps1 -Setup artifacts/private/Canterlot-Studio-0.2.1-Setup-win-x64.exe -TestedTree (Resolve-Path artifacts/private/tested) -ProviderDll (Resolve-Path ci/acceptance/CoreSmoke/bin/Release/net10.0/CoreSmoke.dll)
       - name: Retain the passed exact public release candidate
-        if: github.repository == 'rem1xzov/Canterlot-Studio' && ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish == true) || (github.event_name == 'push' && github.ref == 'refs/heads/release/v0.2.0' && !github.event.deleted))
+        if: github.repository == 'rem1xzov/Canterlot-Studio' && ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish == true) || (github.event_name == 'push' && github.ref == 'refs/heads/release/v0.2.1' && !github.event.deleted))
         uses: actions/upload-artifact@v4
         with:
-          name: canterlot-tested-package-0.2.0
+          name: canterlot-tested-package-0.2.1
           path: |
-            artifacts/private/Canterlot-Studio-0.2.0-win-x64.zip
-            artifacts/private/Canterlot-Studio-0.2.0-win-x64.zip.sha256
+            artifacts/private/Canterlot-Studio-0.2.1-win-x64.zip
+            artifacts/private/Canterlot-Studio-0.2.1-win-x64.zip.sha256
+            artifacts/private/Canterlot-Studio-0.2.1-Setup-win-x64.exe
+            artifacts/private/Canterlot-Studio-0.2.1-Setup-win-x64.exe.sha256
           retention-days: 1
           if-no-files-found: error
   release:
-    if: github.repository == 'rem1xzov/Canterlot-Studio' && ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish == true) || (github.event_name == 'push' && github.ref == 'refs/heads/release/v0.2.0' && !github.event.deleted))
+    if: github.repository == 'rem1xzov/Canterlot-Studio' && ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish == true) || (github.event_name == 'push' && github.ref == 'refs/heads/release/v0.2.1' && !github.event.deleted))
     needs: verify
     runs-on: ubuntu-latest
     concurrency:
-      group: canterlot-v0.2.0-release
+      group: canterlot-v0.2.1-release
       cancel-in-progress: false
     permissions:
       contents: write
@@ -93,7 +100,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: canterlot-tested-package-0.2.0
+          name: canterlot-tested-package-0.2.1
           path: release
       - name: Publish only the validated tested ZIP as stable release
         env:
@@ -102,26 +109,32 @@ jobs:
         run: |
           $ErrorActionPreference='Stop'
           $PSNativeCommandUseErrorActionPreference=$true
-          $tag='v0.2.0'
-          $archive='release/Canterlot-Studio-0.2.0-win-x64.zip'
+          $tag='v0.2.1'
+          $archive='release/Canterlot-Studio-0.2.1-win-x64.zip'
           $hash="$archive.sha256"
-          ./ci/verify-release-package.ps1 -Archive $archive -HashFile $hash -Version 0.2.0
+          $setup='release/Canterlot-Studio-0.2.1-Setup-win-x64.exe'
+          $setupHash="$setup.sha256"
+          $expectedSetup=(Get-FileHash $setup).Hash.ToLowerInvariant()
+          if(([IO.File]::ReadAllText($setupHash).Trim()) -cne "$expectedSetup  $([IO.Path]::GetFileName($setup))"){throw 'Setup hash mismatch.'}
+          ./ci/verify-release-package.ps1 -Archive $archive -HashFile $hash -Version 0.2.1
           $expected=(Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
           $tags=gh api "repos/$env:GITHUB_REPOSITORY/git/matching-refs/tags/$tag"|ConvertFrom-Json
           if($tags|Where-Object {$_.ref -ceq "refs/tags/$tag"}) {throw "Release tag already exists; inspect it manually."}
           $branch=gh api "repos/$env:GITHUB_REPOSITORY/git/ref/heads/main"|ConvertFrom-Json
           if($branch.object.sha -cne $env:GITHUB_SHA){throw "Main moved after tests; use a fresh dispatch."}
-          gh release create $tag $archive $hash --target $env:GITHUB_SHA --title "Canterlot Studio 0.2.0" --notes-file docs/release-v0.2.0.md --draft
+          gh release create $tag $archive $hash $setup $setupHash --target $env:GITHUB_SHA --title "Canterlot Studio 0.2.1" --notes-file docs/release-v0.2.1.md --draft
           $created=gh release view $tag --json id,isDraft,isPrerelease,assets,url|ConvertFrom-Json
-          $asset=@($created.assets|Where-Object {$_.name -ceq 'Canterlot-Studio-0.2.0-win-x64.zip'})
+          $asset=@($created.assets|Where-Object {$_.name -ceq 'Canterlot-Studio-0.2.1-win-x64.zip'})
           if(!$created.isDraft -or $created.isPrerelease -or $asset.Count -ne 1){throw "Unexpected asset draft state; no public publication."}
           # Query uploaded asset through REST: digest is the updater pin.
-          $draftId=gh api --paginate "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" --jq ('.[] | select(.tag_name == "v0.2.0" and .draft == true) | .id')
+          $draftId=gh api --paginate "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" --jq ('.[] | select(.tag_name == "v0.2.1" and .draft == true) | .id')
           if(@($draftId).Count -ne 1 -or $draftId -notmatch "^[0-9]+$"){throw "Draft release not uniquely confirmed."}
           $data=gh api "repos/$env:GITHUB_REPOSITORY/releases/$draftId"|ConvertFrom-Json
           if(@($data).Count -ne 1){throw "Draft release not uniquely confirmed."}
-          $asset=@($data.assets|Where-Object {$_.name -ceq 'Canterlot-Studio-0.2.0-win-x64.zip'})
+          $asset=@($data.assets|Where-Object {$_.name -ceq 'Canterlot-Studio-0.2.1-win-x64.zip'})
           if($asset.Count -ne 1 -or $asset[0].digest -cne "sha256:$expected" -or $asset[0].size -ne ([IO.FileInfo]::new($archive).Length)){throw "Uploaded asset does not match; draft retained for diagnosis."}
+          $sa=@($data.assets|Where-Object {$_.name -ceq [IO.Path]::GetFileName($setup)})
+          if($sa.Count -ne 1 -or $sa[0].digest -cne "sha256:$expectedSetup" -or $sa[0].size -ne ([IO.FileInfo]::new($setup).Length)){throw 'Setup upload mismatch. Draft retained.'}
           gh release edit $tag --draft=false --prerelease=false --latest
           $latest=gh api "repos/$env:GITHUB_REPOSITORY/releases/latest"|ConvertFrom-Json
           if($latest.tag_name -cne $tag -or $latest.draft -or $latest.prerelease){throw "Stable latest not confirmed."}
